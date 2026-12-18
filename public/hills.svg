@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 210" fill="none">
+<defs>
+<linearGradient id="hill" x2="0.3" y2="1"><stop stop-color="#92d89a"/><stop offset="1" stop-color="#47b899"/></linearGradient>
+<linearGradient id="fade"><stop offset=".29" stop-color="white" stop-opacity="0"/><stop offset=".69" stop-color="white"/></linearGradient>
+<mask id="mask"><path fill="url(#fade)" d="M0 0h540v210H0z"/></mask>
+<g id="pine"><path fill="#248786" d="M0 0l-6 17h3l-6 14h5l-8 16h24L4 31h5L3 17h3z"/><path fill="#136c79" d="M0 1v46h12L4 31h5L3 17h3z"/><path stroke="#226669" stroke-width="3" d="M0 43v11"/></g>
+<path id="cloud" fill="white" d="M0 15a9 9 0 019-9 14 14 0 0126 1 8 8 0 0112 8z"/>
+</defs>
+<g mask="url(#mask)">
+<circle cx="423" cy="62" r="26" fill="#ffda78"/>
+<use href="#cloud" x="366" y="57"/><use href="#cloud" transform="translate(473 31) scale(.72)"/><use href="#cloud" transform="translate(258 66) scale(1.3)"/>
+<path stroke="#5186b4" stroke-linecap="round" stroke-width="2" d="M321 46q5-1 8 4 3-6 9-6m8-12q4 0 6 3 2-5 7-5"/>
+<path fill="#acdafa" d="M190 157L320 99Q333 92 349 102L396 127 475 83Q484 77 497 84L540 99V210H190"/>
+<path fill="#80c6e7" d="M200 174Q264 110 312 119T400 126Q470 95 540 122V210H200"/>
+<path fill="#53b5bb" d="M268 177Q332 106 404 119T540 95V210H268"/>
+<path stroke="#375877" stroke-width="3" d="M462 72v64"/><path fill="#ff755c" d="M463 72q13-6 23 0t19 2l-7 10 6 9q-10 5-20-1t-21-1z"/>
+<path fill="url(#hill)" d="M207 210Q357 168 409 138T540 130V210"/>
+<path fill="#fff5cb" d="M456 129Q397 144 423 150T401 173Q352 184 381 210H332Q328 177 391 166T413 154Q377 148 456 129"/>
+<path fill="#43b29e" d="M0 210V166Q197 119 335 178L405 210"/>
+<use href="#pine" transform="translate(309 135) scale(.65)"/><use href="#pine" transform="translate(327 119) scale(1.1)"/>
+<path fill="#229999" d="M406 210Q480 175 540 172V210"/>
+<use href="#pine" transform="translate(474 142) scale(.95)"/><use href="#pine" transform="translate(502 111) scale(1.5)"/><use href="#pine" transform="translate(529 138) scale(1.05)"/>
+<path fill="#167e82" d="M442 210Q499 179 540 188V210"/>
+</g></svg>

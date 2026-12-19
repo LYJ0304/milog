@@ -22,10 +22,9 @@ const serviceMonths = { 육군: 18, 해군: 20, 공군: 21 } satisfies Record<
   number
 >
 
-export function daysUntilDischarge(
+export function expectedDischargeDate(
   branch: (typeof branches)[number] | null,
   enlistmentDate: string | null,
-  date: string,
 ) {
   if (!branch || !enlistmentDate) return null
 
@@ -37,7 +36,32 @@ export function daysUntilDischarge(
   discharge.setUTCDate(entryDay)
   // If the target month lacks the entry day, service ends on its last day.
   discharge.setUTCDate(discharge.getUTCMonth() === targetMonth ? entryDay - 1 : 0)
-  return (discharge.getTime() - Date.parse(date)) / 86_400_000
+  return discharge.toISOString().slice(0, 10)
+}
+
+export function daysUntilDischarge(
+  branch: (typeof branches)[number] | null,
+  enlistmentDate: string | null,
+  date: string,
+) {
+  const discharge = expectedDischargeDate(branch, enlistmentDate)
+  return discharge ? (Date.parse(discharge) - Date.parse(date)) / 86_400_000 : null
+}
+
+export function reviewOverlapsService(
+  slot: Slot,
+  reviewDate: string | null | undefined,
+  enlistmentDate: string,
+  dischargeDate: string,
+) {
+  if (reviewDate) return enlistmentDate <= reviewDate && reviewDate <= dischargeDate
+
+  const month = `${slot.year}-${String(slot.month).padStart(2, "0")}`
+  const firstDay = slot.round === 1 ? `${month}-01` : `${month}-16`
+  const lastDay = new Date(`${month}-01`)
+  lastDay.setUTCMonth(lastDay.getUTCMonth() + 1, 0)
+  const end = slot.round === 1 ? `${month}-15` : lastDay.toISOString().slice(0, 10)
+  return firstDay <= dischargeDate && end >= enlistmentDate
 }
 
 export function slots(year: number, list: Review[]) {

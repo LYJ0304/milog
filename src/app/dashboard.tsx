@@ -19,6 +19,8 @@ import { Button } from "@/components/ui/button"
 import {
   branches,
   daysUntilDischarge,
+  expectedDischargeDate,
+  reviewOverlapsService,
   slots,
   totals,
   openingOf,
@@ -184,13 +186,31 @@ function ReviewList({
   const [year, setYear] = useState(focus?.year ?? now)
   const [expanded, setExpanded] = useState(focus?.id)
   const [targetMonth, setTargetMonth] = useState(focus?.month)
-  const latest = Math.min(9999, Math.max(now + 1, year + 1))
-  const first = Math.max(1900, Math.min(now - 5, year - 5))
-  const rounds = slots(year, data.rounds)
+  const { branch, enlistmentDate } = data.prefs
+  const dischargeDate = expectedDischargeDate(branch, enlistmentDate)
+  const first =
+    dischargeDate && enlistmentDate
+      ? Number(enlistmentDate.slice(0, 4))
+      : Math.max(1900, Math.min(now - 5, year - 5))
+  const latest = dischargeDate
+    ? Number(dischargeDate.slice(0, 4))
+    : Math.min(9999, Math.max(now + 1, year + 1))
+  const visibleYear = Math.min(latest, Math.max(first, year))
+  const rounds = slots(visibleYear, data.rounds).filter(
+    ({ review, ...slot }) =>
+      !enlistmentDate ||
+      !dischargeDate ||
+      reviewOverlapsService(slot, review?.reviewDate, enlistmentDate, dischargeDate),
+  )
+  const months = [...new Set(rounds.map(({ month }) => month))]
+  const currentMonth = Number(date.slice(5, 7))
+  const currentMonthVisible = visibleYear === now && months.includes(currentMonth)
+  const scrollMonth = targetMonth ?? (currentMonthVisible ? currentMonth : months[0])
   useEffect(() => {
-    const month = targetMonth ?? (year === now ? Number(date.slice(5, 7)) : 12)
-    document.getElementById("month-" + month)?.scrollIntoView({ block: "start" })
-  }, [targetMonth, year, now, date])
+    if (scrollMonth) {
+      document.getElementById("month-" + scrollMonth)?.scrollIntoView({ block: "start" })
+    }
+  }, [scrollMonth, visibleYear])
   function row(slot: Slot, review?: Review) {
     const items = review ? data.entries.filter((t) => t.reviewId === review.id) : []
     const active = !!review && expanded === review.id
@@ -245,7 +265,7 @@ function ReviewList({
       <div className="year between">
         <select
           aria-label="연도"
-          value={year}
+          value={visibleYear}
           onChange={(e) => {
             setTargetMonth(undefined)
             setYear(+e.target.value)
@@ -260,6 +280,9 @@ function ReviewList({
         </select>
         <button
           className="link"
+          disabled={
+            !!dischargeDate && !!enlistmentDate && (date < enlistmentDate || date > dischargeDate)
+          }
           onClick={() => {
             setTargetMonth(undefined)
             setYear(now)
@@ -269,14 +292,15 @@ function ReviewList({
           이번 달
         </button>
       </div>
-      {rounds
-        .filter((s) => s.round === 2)
-        .map(({ month }, i) => (
-          <section key={month} className="month" id={"month-" + month}>
-            <h2>{month}월</h2>
-            {rounds.slice(2 * i, 2 * i + 2).map(({ review, ...slot }) => row(slot, review))}
-          </section>
-        ))}
+      {months.map((month) => (
+        <section key={month} className="month" id={"month-" + month}>
+          <h2>{month}월</h2>
+          {rounds
+            .filter((slot) => slot.month === month)
+            .map(({ review, ...slot }) => row(slot, review))}
+        </section>
+      ))}
+      {!months.length && <p className="muted">표시할 상벌심의 회차가 없어요.</p>}
     </>
   )
 }

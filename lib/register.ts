@@ -10,7 +10,7 @@ const registration = z.object({
     .regex(/^[\w.-]{3,40}$/, "아이디는 영문, 숫자, 밑줄, 마침표, 하이픈으로 3~40자 입력해 주세요."),
   password: z
     .string()
-    .min(12, "비밀번호는 12자 이상 입력해 주세요.")
+    .min(8, "비밀번호는 8자 이상 입력해 주세요.")
     .max(72, "비밀번호는 72바이트까지 입력할 수 있어요.")
     .refine((value) => Buffer.byteLength(value) <= 72, "비밀번호는 72바이트까지 입력할 수 있어요."),
   branch: z.enum(branches, { error: "군 구분을 선택해 주세요." }),

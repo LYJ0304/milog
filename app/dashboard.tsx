@@ -104,8 +104,8 @@ export function Login() {
               name="password"
               type="password"
               required
-              minLength={joining ? 12 : undefined}
-              placeholder={joining ? "12자 이상, 최대 72바이트" : undefined}
+              minLength={joining ? 8 : undefined}
+              placeholder={joining ? "8자 이상, 최대 72바이트" : undefined}
             />
           </label>
           {joining && (

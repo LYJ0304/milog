@@ -10,7 +10,7 @@ import { users } from "../lib/schema"
 
 const input = {
   username: randomUUID(),
-  password: randomUUID(),
+  password: randomUUID().slice(0, 8),
   branch: "공군",
   enlistmentDate: "2024-02-29",
 }
@@ -22,7 +22,7 @@ afterAll(async () => {
 
 it.each([
   { username: "a b" },
-  { password: "short" },
+  { password: "1234567" },
   { password: "가".repeat(25) },
   { branch: "기타" },
   { branch: undefined },

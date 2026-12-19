@@ -102,6 +102,12 @@ export function Login() {
             }
           }}
         >
+          {joining && (
+            <label>
+              이름
+              <input autoComplete="name" name="name" required maxLength={50} />
+            </label>
+          )}
           <label>
             아이디
             <input

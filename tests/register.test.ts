@@ -9,6 +9,7 @@ import { register } from "@/lib/register"
 import { users } from "@/lib/schema"
 
 const input = {
+  name: " 홍길동 ",
   username: randomUUID(),
   password: randomUUID().slice(0, 8),
   branch: "공군",
@@ -21,6 +22,9 @@ afterAll(async () => {
 })
 
 it.each([
+  { name: undefined },
+  { name: "  " },
+  { name: "가".repeat(51) },
   { username: "a b" },
   { password: "1234567" },
   { password: "가".repeat(25) },
@@ -36,6 +40,7 @@ it("creates one account with service details even on concurrent signup", async (
   const results = await Promise.all([register(input), register(input)])
   expect(results.sort()).toEqual(["", "이미 사용 중인 아이디예요."])
   const [user] = await db.select().from(users).where(eq(users.username, input.username))
+  expect(user.name).toBe("홍길동")
   expect(await compare(input.password, user.passwordHash)).toBe(true)
   const data = await read(user.id)
   expect(data.prefs).toMatchObject({

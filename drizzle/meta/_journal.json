@@ -29,6 +29,13 @@
       "when": 1797680024810,
       "tag": "0003_onboarding_reward_cap",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797690078460,
+      "tag": "0004_shiny_crystal",
+      "breakpoints": true
     }
   ]
 }

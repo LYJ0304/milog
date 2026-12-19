@@ -29,7 +29,15 @@ export function slots(year: number, list: Review[]) {
     }
   })
 }
-export function totals(entries: Entry[], list: Leave[] = []) {
+export const armyLimit = 16
+export function totals(allEntries: Entry[], allLeaves: Leave[] = []) {
+  const entries = allEntries.filter((t) => !t.included)
+  const list = allLeaves.filter((l) => !l.included)
+  const initialUsed = entries.reduce((sum, t) => sum + (t.initialUsed ?? 0), 0)
+  const rewardAcquired = initialUsed + entries.reduce((sum, t) => sum + Math.max(0, t.reward), 0)
+  const rewardUsed =
+    initialUsed +
+    list.reduce((sum, l) => sum + (l.type === "reward" && l.status === "used" ? l.days : 0), 0)
   const sum = (key: "points" | "annual" | "reward") => entries.reduce((s, t) => s + t[key], 0)
   const annual = sum("annual"),
     reward = sum("reward"),
@@ -41,12 +49,46 @@ export function totals(entries: Entry[], list: Leave[] = []) {
     reward,
     remaining,
     earned: entries.reduce((s, t) => s + (t.type === "earn" ? t.points : 0), 0),
-    used: days("used"),
+    initialUsed,
+    rewardAcquired,
+    rewardUsed,
+    used: initialUsed + days("used"),
     planned: days("planned"),
     available: remaining - days("planned"),
   }
 }
 
+export function rewardStatus(
+  branch: string | null,
+  rate: number | null,
+  balance: ReturnType<typeof totals>,
+) {
+  const { points, rewardAcquired } = balance
+  const limit = branch === "육군" ? armyLimit : null
+  const missing = limit === null ? null : Math.max(0, limit - rewardAcquired)
+  const convertible = rate
+    ? Math.min(missing ?? Infinity, Math.max(0, Math.floor(points / rate)))
+    : 0
+  const target = limit && rate ? limit * rate : null
+  const equivalent =
+    target && rate
+      ? missing === 0
+        ? target
+        : Math.min(target, Math.max(0, rewardAcquired * rate + points))
+      : null
+  return {
+    limit,
+    missing,
+    convertible,
+    target,
+    equivalent,
+    needed:
+      missing !== null && rate ? (missing === 0 ? 0 : Math.max(0, missing * rate - points)) : null,
+  }
+}
+export function openingOf(entries: Entry[]) {
+  return entries.find((t) => t.initialUsed != null)
+}
 export type Slot = Pick<Review, "year" | "month" | "round">
 export const roundName = (slot: Slot) => `${slot.month}월 ${slot.round}차`
 export function koreanDate(value: string, year?: number) {
@@ -69,9 +111,11 @@ function signed(n: number) {
 }
 export function changes(items: Entry[]) {
   const { points, annual, reward } = totals(items)
+  if (items.length && items.every((t) => t.included)) return "초기값 포함"
+  if (items.length && items.every((t) => t.type === "reward") && !reward) return "0일"
   return (
     [
-      items.some((t) => t.points !== 0) && signed(points) + "점",
+      items.some((t) => !t.included && t.points !== 0) && signed(points) + "점",
       annual && "연가 " + signed(annual) + "일",
       reward && "포상 " + signed(reward) + "일",
     ]

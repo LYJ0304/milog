@@ -2,7 +2,7 @@ import { z } from "zod"
 import { and, eq, desc } from "drizzle-orm"
 import { db } from "./db"
 import { leaves, reviews, transactions, settings, users } from "./schema"
-import { totals, labels } from "./model"
+import { totals, labels, branches, openingOf, armyLimit, today, rewardStatus } from "./model"
 const number = z.coerce.number().int().min(-1000000).max(1000000)
 const memo = z.string().trim().max(500).default("")
 const id = z.uuid()
@@ -13,7 +13,22 @@ const slot = {
   round: number.min(1).max(2),
   reviewDate: z.iso.date().nullable(),
 }
+const count = z
+  .union([z.number(), z.string().regex(/^\d+$/)])
+  .transform(Number)
+  .pipe(z.int().min(0).max(1000000))
 const command = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("skip") }),
+  z.object({
+    op: z.literal("opening"),
+    id: id.nullable(),
+    points: count,
+    reward: count,
+    used: count,
+    annual: count.optional(),
+    occurredAt: z.iso.date(),
+    branch: z.enum(branches).optional(),
+  }),
   z.object({
     op: z.literal("settings"),
     theme: z.enum(["light", "dark"]).optional(),
@@ -28,6 +43,7 @@ const command = z.discriminatedUnion("op", [
   z.object({
     op: z.literal("leave"),
     ...record,
+    included: z.boolean().default(false),
     type: z.enum(["annual", "reward"]),
     status: z.enum(["planned", "used", "cancelled"]),
     days: number.min(1),
@@ -39,6 +55,7 @@ const command = z.discriminatedUnion("op", [
     op: z.literal("entry"),
     ...record,
     newReview: z.object(slot).optional(),
+    included: z.boolean().default(false),
     reviewId: id.nullable().default(null),
     title: z.string().trim().max(100).default(""),
     type: z.enum(["initial", "earn", "deduct", "adjust", "convert", "annual", "reward"]),
@@ -100,6 +117,61 @@ export async function write(userId: string, raw: unknown) {
         .where(eq(settings.userId, userId))
       return
     }
+    const [prefs] = await tx.select().from(settings).where(eq(settings.userId, userId))
+    assert(prefs)
+    if (c.op === "skip") {
+      if (!prefs.onboardingCompletedAt && !prefs.onboardingSkippedAt)
+        await tx
+          .update(settings)
+          .set({ onboardingSkippedAt: new Date() })
+          .where(eq(settings.userId, userId))
+      return
+    }
+    const all =
+      c.op === "opening" || c.op === "entry" || (c.op === "leave" && c.included)
+        ? await tx.select().from(transactions).where(eq(transactions.userId, userId))
+        : []
+    const opening = openingOf(all)
+    if (c.op === "opening") {
+      assert((opening?.id ?? null) === c.id, "초기 기록이 변경되었어요. 새로고침해 주세요.")
+      assert(c.occurredAt <= today(), "기준일은 오늘까지 선택할 수 있어요.")
+      const branch = prefs.branch ?? c.branch
+      assert(branch, "군 구분을 선택해 주세요.")
+      const otherDays = totals(all.filter((t) => t.id !== c.id)).rewardAcquired
+      assert(
+        branch !== "육군" || otherDays + c.reward + c.used <= armyLimit,
+        "육군은 기존 지급분과 초기 보유·사용분을 합쳐 16일까지 입력할 수 있어요.",
+      )
+      // Store the net opening balance and undated usage together. No fictitious leave dates.
+      const values = {
+        points: c.points,
+        reward: c.reward,
+        initialUsed: c.used,
+        annual: c.annual ?? opening?.annual ?? 0,
+        occurredAt: c.occurredAt,
+      }
+      if (opening) {
+        await tx
+          .update(transactions)
+          .set(values)
+          .where(and(eq(transactions.userId, userId), eq(transactions.id, opening.id)))
+      } else {
+        await tx
+          .insert(transactions)
+          .values({ ...values, userId, type: "initial", title: labels.initial, memo: "" })
+      }
+      await tx
+        .update(settings)
+        .set({
+          branch,
+          onboardingCompletedAt: prefs.onboardingCompletedAt ?? new Date(),
+          onboardingSkippedAt: null,
+        })
+        .where(eq(settings.userId, userId))
+      return
+    }
+    if ((c.op === "entry" || c.op === "leave") && c.included)
+      assert(opening, "먼저 초기 기록을 입력해 주세요.")
     const entryWhere = and(eq(transactions.id, c.id), eq(transactions.userId, userId))
     const leaveWhere = and(eq(leaves.id, c.id), eq(leaves.userId, userId))
     const reviewWhere = and(eq(reviews.id, c.id), eq(reviews.userId, userId))
@@ -108,7 +180,7 @@ export async function write(userId: string, raw: unknown) {
       if (c.target === "leave") await tx.delete(leaves).where(leaveWhere)
       if (c.target === "entry") {
         const [old] = await tx.select().from(transactions).where(entryWhere)
-        assert(old && !old.leaveId)
+        assert(old && !old.leaveId && old.initialUsed === null)
         await tx.delete(transactions).where(entryWhere)
       }
       return
@@ -141,7 +213,8 @@ export async function write(userId: string, raw: unknown) {
     if (c.op === "leave") {
       assert(c.startDate <= c.endDate, "종료일을 확인해 주세요.")
       const { startDate, endDate, type, days, status, memo } = c
-      const values = { startDate, endDate, type, days, status, memo }
+      assert(!c.included || status === "used", "사용 완료한 휴가만 초기 기록에 포함할 수 있어요.")
+      const values = { startDate, endDate, type, days, status, memo, included: c.included }
       if (c.edit) assert((await tx.update(leaves).set(values).where(leaveWhere).returning()).length)
       else await tx.insert(leaves).values({ ...values, userId, id: c.id })
       await tx
@@ -151,6 +224,7 @@ export async function write(userId: string, raw: unknown) {
         await tx.insert(transactions).values({
           userId,
           leaveId: c.id,
+          included: c.included,
           type: type === "annual" ? "annualUsed" : "rewardUsed",
           points: 0,
           annual: type === "annual" ? -days : 0,
@@ -161,8 +235,8 @@ export async function write(userId: string, raw: unknown) {
         })
       return
     }
-    const [old] = await tx.select().from(transactions).where(entryWhere)
-    if (c.edit) assert(old && !old.leaveId)
+    const old = all.find((t) => t.id === c.id)
+    if (c.edit) assert(old && !old.leaveId && old.initialUsed === null)
     else assert(!old, "이미 처리된 요청입니다.")
     let reviewId = c.reviewId
     if (c.newReview) {
@@ -187,28 +261,46 @@ export async function write(userId: string, raw: unknown) {
       annual = 0,
       reward = 0,
       rate = null
-    if (type === "initial") ({ points, annual, reward } = c)
-    else if (type === "convert") {
-      if (old?.type === "convert") rate = old.rate
-      else {
-        const [prefs] = await tx.select().from(settings).where(eq(settings.userId, userId))
-        rate = prefs.rate
-        assert(rate, "설정에서 전환 기준을 등록해 주세요.")
+    const balance = totals(all.filter((t) => t.id !== c.id))
+    const available = rewardStatus(prefs.branch, prefs.rate, balance).missing ?? Infinity
+    const included = c.included
+    let requestedReward: number | null = null
+    let clipped = false
+    if (type === "initial") {
+      assert(old?.type === "initial" && !included, "설정에서 초기 기록을 관리해 주세요.")
+      assert(c.reward <= available, "포상휴가 한도를 초과했어요.")
+      points = c.points
+      annual = c.annual
+      reward = c.reward
+    } else if (type === "convert") {
+      const wasConversion = old?.type === "convert"
+      rate = wasConversion ? old.rate : prefs.rate
+      assert(rate, "설정에서 전환 기준을 등록해 주세요.")
+      if (!wasConversion)
         assert(c.expectedRate === rate, "전환 기준이 변경되었습니다. 새로고침해 주세요.")
-        const all = await tx.select().from(transactions).where(eq(transactions.userId, userId))
-        assert(totals(all).points - (old?.points ?? 0) >= rate, "보유 상점이 부족합니다.")
+      if (!included && (!wasConversion || old.included)) {
+        assert(available > 0, "육군 포상휴가 16일을 모두 획득했어요. 상점은 차감되지 않았어요.")
+        assert(balance.points >= rate, "보유 상점이 부족합니다.")
       }
-      points = -rate!
+      points = -rate
       reward = 1
     } else {
       assert(type === "adjust" ? amount !== 0 : amount > 0, "수량을 확인해 주세요.")
       if (type === "annual") annual = amount
-      else if (type === "reward") reward = amount
-      else points = type === "deduct" ? -amount : amount
+      else if (type === "reward") {
+        requestedReward = amount
+        // Editing a note must never re-credit previously discarded days.
+        const unchanged =
+          old?.type === "reward" && !old.included && (old.requestedReward ?? old.reward) === amount
+        reward = included ? amount : unchanged ? old.reward : Math.min(available, amount)
+        clipped = !unchanged && amount > reward
+      } else points = type === "deduct" ? -amount : amount
     }
     const values = {
       type,
       title: c.title || labels[type],
+      requestedReward,
+      included,
       reviewId,
       memo,
       occurredAt,
@@ -219,5 +311,9 @@ export async function write(userId: string, raw: unknown) {
     }
     if (c.edit) await tx.update(transactions).set(values).where(entryWhere)
     else await tx.insert(transactions).values({ ...values, id: c.id, userId })
+    if (clipped)
+      return reward
+        ? `육군 한도 ${armyLimit}일에 도달해 지급 ${requestedReward}일 중 ${reward}일만 반영했어요.`
+        : `육군 한도 ${armyLimit}일을 이미 채워 지급 ${requestedReward}일은 내역만 저장했어요.`
   })
 }

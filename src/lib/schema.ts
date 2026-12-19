@@ -1,6 +1,8 @@
 import { branches } from "./model"
 import {
   pgTable,
+  boolean,
+  uniqueIndex,
   uuid,
   integer,
   text,
@@ -35,6 +37,8 @@ export const settings = pgTable(
   {
     ...base(),
     userId: owner().unique(),
+    onboardingCompletedAt: timestamp("onboarding_completed_at", { withTimezone: true }),
+    onboardingSkippedAt: timestamp("onboarding_skipped_at", { withTimezone: true }),
     branch: text({ enum: branches }),
     enlistmentDate: date("enlistment_date"),
     rate: integer("points_per_reward_leave").default(10),
@@ -72,6 +76,7 @@ export const leaves = pgTable(
     status: text().notNull(),
     startDate: date("start_date").notNull(),
     endDate: date("end_date").notNull(),
+    included: boolean("included_in_initial_balance").notNull().default(false),
     days: integer().notNull(),
     memo: text().notNull(),
   },
@@ -106,11 +111,25 @@ export const transactions = pgTable(
     points: integer("points_delta").notNull(),
     annual: integer("annual_leave_delta").notNull(),
     reward: integer("reward_leave_delta").notNull(),
+    included: boolean("included_in_initial_balance").notNull().default(false),
+    initialUsed: integer("initial_reward_used"),
+    requestedReward: integer("requested_reward_days"),
     rate: integer("conversion_rate"),
     memo: text().notNull(),
     occurredAt: date("occurred_at").notNull(),
   },
   (t) => [
+    uniqueIndex("one_opening_per_user")
+      .on(t.userId)
+      .where(sql`${t.initialUsed} is not null`),
+    check(
+      "valid_opening",
+      sql`${t.initialUsed} is null or (${t.initialUsed}>=0 and ${t.type}='initial' and not ${t.included} and ${t.reviewId} is null)`,
+    ),
+    check(
+      "valid_grant",
+      sql`${t.requestedReward} is null or (${t.type}='reward' and ${t.requestedReward}>0 and ${t.reward} between 0 and ${t.requestedReward})`,
+    ),
     index().on(t.userId, t.occurredAt),
     index().on(t.reviewId),
     foreignKey({

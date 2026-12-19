@@ -11,8 +11,8 @@ async function create() {
   let input = ""
   for await (const chunk of process.stdin) input += chunk
   const password = input.trimEnd()
-  if (password.length < 12 || Buffer.byteLength(password) > 72)
-    throw Error("비밀번호는 12자 이상, 72바이트 이하로 입력하세요.")
+  if (password.length < 8 || Buffer.byteLength(password) > 72)
+    throw Error("비밀번호는 8자 이상, 72바이트 이하로 입력하세요.")
   const passwordHash = await hash(password, 12)
   await db.transaction(async (tx) => {
     const [u] = await tx.insert(users).values({ username, passwordHash }).returning()

@@ -1,3 +1,4 @@
+import { branches } from "./model"
 import {
   pgTable,
   uuid,
@@ -34,6 +35,8 @@ export const settings = pgTable(
   {
     ...base(),
     userId: owner().unique(),
+    branch: text({ enum: branches }),
+    enlistmentDate: date("enlistment_date"),
     rate: integer("points_per_reward_leave"),
     theme: text().default("light").notNull(),
   },

@@ -13,15 +13,9 @@ bash scripts/env.sh
 docker compose up -d --build
 ```
 
-처음 한 번만 `docker compose logs app`에서 `Ready`를 확인한 뒤 계정을 만드세요. 비밀번호는 12자 이상, UTF-8 기준 72바이트 이하로 입력하세요.
+`docker compose logs app`에서 `Ready`를 확인하고 [localhost:3000](http://localhost:3000)에서 **회원가입**을 선택하세요. 아이디와 비밀번호를 입력하고 군 구분(육군·해군·공군)과 입대일을 지정하면 자동으로 로그인됩니다. 복무 정보는 설정에서 확인할 수 있습니다. 이후에는 `docker compose up -d`만 실행하면 됩니다.
 
-```bash
-read -rs -p '새 비밀번호: ' PW
-printf '%s' "$PW" | docker compose exec -T app node cli/user.js myid
-unset PW
-```
-
-[localhost:3000](http://localhost:3000)에서 `myid`로 로그인하세요. 이후에는 `docker compose up -d`만 실행하면 됩니다.
+외부에 공개하면 로그인 화면에 접근할 수 있는 누구나 가입할 수 있습니다. 가입 요청은 앱 프로세스당 1분에 20회로 제한합니다.
 
 군 관련 민감정보나 부대·작전 정보는 입력하지 마세요.
 

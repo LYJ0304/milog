@@ -143,7 +143,7 @@ export const transactions = pgTable(
     }).onDelete("cascade"),
     check(
       "conversion",
-      sql`(${t.type}='convert' and ${t.rate} is not null and ${t.rate}>0 and ${t.points}=-${t.rate} and ${t.reward}=1 and ${t.annual}=0) or (${t.type}<>'convert' and ${t.rate} is null)`,
+      sql`(${t.type}='convert' and ${t.rate} is not null and ${t.rate}>0 and ${t.points}::bigint=-${t.rate}::bigint * ${t.reward} and ${t.reward}>0 and ${t.annual}=0) or (${t.type}<>'convert' and ${t.rate} is null)`,
     ),
   ],
 )

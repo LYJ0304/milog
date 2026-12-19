@@ -388,10 +388,27 @@ progress::-moz-progress-bar {
 .slot .row {
   min-height: 53px;
 }
-.slot > .row > b:first-child {
+.review-row > .row > b:first-child {
   min-width: 40px;
 }
-.slot > .row[aria-expanded="true"] {
+.review-row > .row[aria-expanded="true"] {
+  color: var(--blue);
+}
+.review-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.review-row > .row {
+  min-width: 0;
+  flex: 1;
+}
+.review-edit {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  height: 44px;
+  border-radius: 9px;
   color: var(--blue);
 }
 .detail {

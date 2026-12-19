@@ -26,6 +26,7 @@ const base = () => ({
 export const users = pgTable("users", {
   ...base(),
   username: text().unique().notNull(),
+  name: text(),
   passwordHash: text("password_hash").notNull(),
 })
 const owner = () =>

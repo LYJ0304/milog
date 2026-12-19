@@ -32,6 +32,7 @@ import {
   type Review,
 } from "@/lib/model"
 import type { Data } from "@/lib/ledger"
+import { save } from "./actions"
 import { Editor, type EditorState } from "./editor"
 function Brand() {
   return (
@@ -288,6 +289,20 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
     !prefs.onboardingCompletedAt && !prefs.onboardingSkippedAt,
   )
   const [warning, setWarning] = useState("")
+  const [savingTheme, setSavingTheme] = useState(false)
+  const darkMode = prefs.theme === "dark"
+
+  async function toggleTheme() {
+    setSavingTheme(true)
+    try {
+      const result = await save({ op: "settings", theme: darkMode ? "light" : "dark" })
+      if (result.error) setWarning(result.error)
+    } catch {
+      setWarning("연결을 확인하고 다시 시도해 주세요.")
+    } finally {
+      setSavingTheme(false)
+    }
+  }
   const opening = openingOf(entries)
   const balance = totals(entries, list)
   const {
@@ -510,7 +525,7 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
             </b>
           </span>
         ) : (
-          <button className="link" onClick={() => open({ op: "settings", field: "rate" })}>
+          <button className="link" onClick={() => open({ op: "settings" })}>
             전환 기준 설정 {arrow}
           </button>
         )}
@@ -709,7 +724,7 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
             )}
             <section>
               <h2>상점 및 휴가</h2>
-              <button className="row" onClick={() => open({ op: "settings", field: "rate" })}>
+              <button className="row" onClick={() => open({ op: "settings" })}>
                 전환 기준<small>{rate ? rate + "점당 1일" : "미설정"}</small>
                 {arrow}
               </button>
@@ -722,9 +737,17 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
             </section>
             <section>
               <h2>화면</h2>
-              <button className="row" onClick={() => open({ op: "settings", field: "theme" })}>
-                화면 모드<small>{prefs.theme === "dark" ? "다크" : "라이트"}</small>
-                {arrow}
+              <button
+                type="button"
+                className="row theme-control"
+                role="switch"
+                aria-label="다크 모드"
+                aria-checked={darkMode}
+                disabled={savingTheme}
+                onClick={toggleTheme}
+              >
+                화면 모드<small>{darkMode ? "다크" : "라이트"}</small>
+                <span className="theme-track" aria-hidden="true" />
               </button>
             </section>
             <section>

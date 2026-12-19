@@ -15,6 +15,7 @@ import {
   LogOut,
   History,
   ChevronDown,
+  X,
   Pencil,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -509,11 +510,6 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
           {remaining}
           <em>일</em>
         </strong>
-        {tab === 0 && (
-          <button className="link" onClick={addLeave}>
-            {plus}휴가 계획
-          </button>
-        )}
       </div>
       <div className="split">
         <span>
@@ -839,6 +835,44 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
           </div>
         )}
       </main>
+      {tab === 0 && (
+        <details
+          className="home-add"
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && event.currentTarget.open) {
+              event.currentTarget.open = false
+              event.currentTarget.querySelector("summary")?.focus()
+            }
+          }}
+        >
+          <summary aria-label="추가 메뉴">
+            <Plus size={26} aria-hidden="true" />
+            <X size={24} aria-hidden="true" />
+          </summary>
+          <div className="home-add-actions">
+            <button
+              type="button"
+              onClick={(event) => {
+                const menu = event.currentTarget.closest("details")
+                if (menu) menu.open = false
+                addEntry()
+              }}
+            >
+              기록 추가
+            </button>
+            <button
+              type="button"
+              onClick={(event) => {
+                const menu = event.currentTarget.closest("details")
+                if (menu) menu.open = false
+                addLeave()
+              }}
+            >
+              휴가 계획
+            </button>
+          </div>
+        </details>
+      )}
       {calculatorOpen && (
         <PointsCalculator
           userId={prefs.userId}

@@ -509,25 +509,19 @@ input[type="date"] {
   height: 19px;
   margin: 0;
 }
-.choices {
+.record-list,
+.record-item {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 2px;
-  background: var(--field);
-  padding: 4px;
+  gap: 12px;
+}
+.record-item {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
   border-radius: 12px;
-  font-size: 14px;
 }
-.choices button {
-  min-height: 44px;
-  padding: 4px;
-  color: var(--sub);
-  border-radius: 9px;
-}
-.choices [aria-pressed="true"] {
-  background: var(--bg);
-  color: var(--blue);
-  font-weight: 680;
+.record-list > button {
+  justify-self: start;
 }
 .quantity {
   font-size: 26px;

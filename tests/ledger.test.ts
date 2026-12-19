@@ -142,6 +142,30 @@ it("saves a round and its first entry together and rolls back a failed conversio
   expect(entries).toHaveLength(1)
   expect(entries[0].reviewId).toEqual(rounds[0].id)
 })
+it("saves several entries in order and rolls back a batch if a later conversion fails", async () => {
+  const batch = {
+    op: "entryBatch",
+    reviewId: null,
+    newReview: { year: 2026, month: 5, round: 1, reviewDate: null },
+    occurredAt: "2026-05-10",
+    included: false,
+    expectedRate: 10,
+    items: [
+      { id: randomUUID(), type: "earn", amount: 10, title: "상점" },
+      { id: randomUUID(), type: "convert", amount: 1, title: "" },
+      { id: randomUUID(), type: "convert", amount: 1, title: "" },
+    ],
+  }
+  await expect(write(uid, batch)).rejects.toThrow("부족")
+  expect(await read(uid)).toMatchObject({ rounds: [], entries: [] })
+
+  await write(uid, { ...batch, items: batch.items.slice(0, 2) })
+  const { rounds, entries } = await read(uid)
+  expect(rounds).toHaveLength(1)
+  expect(entries.map((entry) => entry.reviewId)).toEqual([rounds[0].id, rounds[0].id])
+  expect(await balance()).toMatchObject({ points: 0, reward: 1 })
+})
+
 it("distinguishes offsetting points from a round without entries", async () => {
   await add("earn", 1)
   await add("deduct", 1)

@@ -30,6 +30,18 @@ export function slots(year: number, list: Review[]) {
   })
 }
 export const armyLimit = 16
+export const armyAnnualLimit = 24
+
+// Leave usage never restores the grant allowance. Preserve pre-existing over-limit records on unrelated edits.
+export function annualCapacity(branch: string | null, entries: Entry[], editing?: Entry) {
+  if (branch !== "육군") return undefined
+  const granted = entries.reduce(
+    (days, t) => (t.included || t.id === editing?.id ? days : days + Math.max(0, t.annual)),
+    0,
+  )
+  return Math.max(armyAnnualLimit - granted, editing && !editing.included ? editing.annual : 0)
+}
+
 export function totals(allEntries: Entry[], allLeaves: Leave[] = []) {
   const entries = allEntries.filter((t) => !t.included)
   const list = allLeaves.filter((l) => !l.included)

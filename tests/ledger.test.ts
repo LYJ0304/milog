@@ -202,6 +202,10 @@ it("validates initial quantities, dates and the existing branch on the server", 
   await db.update(settings).set({ branch: "육군" }).where(eq(settings.userId, uid))
   for (const invalid of [
     { points: -1 },
+    { annual: -1 },
+    { annual: 1.5 },
+    { annual: "" },
+    { annual: 25, branch: "해군" },
     { reward: 0.5 },
     { used: "" },
     { occurredAt: "9999-12-30" },
@@ -332,4 +336,36 @@ it.each(["해군", "공군"])("does not apply the Army limit to %s", async (bran
   await add("convert")
   expect((await balance()).rewardAcquired).toBe(21)
   expect(rewardStatus(branch, 10, await balance()).limit).toBeNull()
+})
+
+it("limits Army annual grants across initial edits, leave usage and concurrent awards", async () => {
+  await write(uid, { ...opening, annual: 23 })
+  await leave("annual")
+  const results = await Promise.allSettled([add("annual"), add("annual")])
+  expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1)
+  expect((await balance()).annual).toBe(22)
+  const { entries } = await read(uid)
+  const id = entries.find((t) => t.type === "initial")!.id
+  await expect(write(uid, { ...opening, id, annual: 24 })).rejects.toThrow("24일")
+  await write(uid, { ...opening, id, annual: 0 })
+  expect((await read(uid)).entries.find((t) => t.id === id)?.annual).toBe(0)
+})
+it("excludes restored annual grants and checks them again if counted", async () => {
+  await write(uid, { ...opening, annual: 24 })
+  const restored = {
+    op: "entry",
+    id: randomUUID(),
+    type: "annual",
+    amount: 5,
+    included: true,
+    occurredAt: "2025-05-01",
+  }
+  await write(uid, restored)
+  expect((await balance()).annual).toBe(24)
+  await expect(write(uid, { ...restored, edit: true, included: false })).rejects.toThrow("24일")
+})
+it.each(["해군", "공군"])("keeps the Army annual limit separate from %s", async (branch) => {
+  await write(uid, { ...opening, branch, annual: 25 })
+  await add("annual", 2)
+  expect((await balance()).annual).toBe(27)
 })

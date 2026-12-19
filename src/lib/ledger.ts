@@ -2,7 +2,17 @@ import { z } from "zod"
 import { and, eq, desc } from "drizzle-orm"
 import { db } from "./db"
 import { leaves, reviews, transactions, settings, users } from "./schema"
-import { totals, labels, branches, openingOf, armyLimit, today, rewardStatus } from "./model"
+import {
+  annualCapacity,
+  armyAnnualLimit,
+  totals,
+  labels,
+  branches,
+  openingOf,
+  armyLimit,
+  today,
+  rewardStatus,
+} from "./model"
 const number = z.coerce.number().int().min(-1000000).max(1000000)
 const memo = z.string().trim().max(500).default("")
 const id = z.uuid()
@@ -137,6 +147,12 @@ export async function write(userId: string, raw: unknown) {
       assert(c.occurredAt <= today(), "기준일은 오늘까지 선택할 수 있어요.")
       const branch = prefs.branch ?? c.branch
       assert(branch, "군 구분을 선택해 주세요.")
+      const annual = c.annual ?? opening?.annual ?? 0
+      const maxAnnual = annualCapacity(branch, all, opening)
+      assert(
+        maxAnnual === undefined || annual <= maxAnnual,
+        `육군 연가는 총 ${armyAnnualLimit}일이에요. 초기 연가는 ${maxAnnual}일까지 입력할 수 있어요.`,
+      )
       const otherDays = totals(all.filter((t) => t.id !== c.id)).rewardAcquired
       assert(
         branch !== "육군" || otherDays + c.reward + c.used <= armyLimit,
@@ -147,7 +163,7 @@ export async function write(userId: string, raw: unknown) {
         points: c.points,
         reward: c.reward,
         initialUsed: c.used,
-        annual: c.annual ?? opening?.annual ?? 0,
+        annual,
         occurredAt: c.occurredAt,
       }
       if (opening) {
@@ -295,6 +311,13 @@ export async function write(userId: string, raw: unknown) {
         reward = included ? amount : unchanged ? old.reward : Math.min(available, amount)
         clipped = !unchanged && amount > reward
       } else points = type === "deduct" ? -amount : amount
+    }
+    if (annual > 0 && !included) {
+      const availableAnnual = annualCapacity(prefs.branch, all, old)
+      assert(
+        availableAnnual === undefined || annual <= availableAnnual,
+        `육군 연가는 총 ${armyAnnualLimit}일이에요. 이번에 반영할 수 있는 연가는 ${availableAnnual}일이에요.`,
+      )
     }
     const values = {
       type,

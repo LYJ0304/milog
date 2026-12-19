@@ -3,7 +3,7 @@ import * as Dialog from "@radix-ui/react-dialog"
 import { X } from "lucide-react"
 import { useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
-import { branches, koreanDate, openingOf } from "@/lib/model"
+import { annualCapacity, armyAnnualLimit, branches, koreanDate, openingOf } from "@/lib/model"
 import type { Data } from "@/lib/ledger"
 import { DateField } from "./date-field"
 import { save } from "./actions"
@@ -20,6 +20,9 @@ export function OpeningDialog({
   const title = useRef<HTMLHeadingElement>(null)
   const { prefs, entries } = data
   const opening = openingOf(entries)
+  const [branch, setBranch] = useState<string | null>(prefs.branch)
+  const maxAnnual = annualCapacity(branch, entries, opening)
+  const annual = opening?.annual ?? (maxAnnual === armyAnnualLimit ? armyAnnualLimit : 0)
   const first = !prefs.onboardingCompletedAt && !prefs.onboardingSkippedAt
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
@@ -81,7 +84,12 @@ export function OpeningDialog({
               {!prefs.branch && (
                 <label>
                   군 구분
-                  <select name="branch" required defaultValue="">
+                  <select
+                    name="branch"
+                    required
+                    value={branch ?? ""}
+                    onChange={(e) => setBranch(e.target.value)}
+                  >
                     <option disabled value="">
                       선택해 주세요
                     </option>
@@ -91,38 +99,42 @@ export function OpeningDialog({
                   </select>
                 </label>
               )}
-              {(["points", "reward", "used"] as const).map((key, i) => (
+              {(
+                [
+                  ["points", "보유 상점", opening?.points],
+                  ["annual", "남은 연가", annual],
+                  ["reward", "남은 포상휴가", opening?.reward],
+                  ["used", "사용한 포상휴가", opening?.initialUsed],
+                ] as const
+              ).map(([key, label, value]) => (
                 <label key={key} className="opening-value">
-                  {["보유 상점", "남은 포상휴가", "사용한 포상휴가"][i]}
+                  <strong className="font-medium">
+                    {label}
+                    {key === "annual" && branch === "육군" && (
+                      <small className="block">육군 총 {armyAnnualLimit}일</small>
+                    )}
+                  </strong>
                   <span>
                     <input
+                      key={key === "annual" ? branch : key}
                       name={key}
+                      max={key === "annual" ? maxAnnual : undefined}
                       required
                       type="number"
                       min="0"
                       inputMode="numeric"
                       onFocus={(e) => e.target.select()}
-                      defaultValue={(key === "used" ? opening?.initialUsed : opening?.[key]) ?? 0}
+                      defaultValue={value ?? 0}
                     />
-                    {i ? "일" : "점"}
+                    {key === "points" ? "점" : "일"}
                   </span>
                 </label>
               ))}
               <details>
-                <summary>기준일 {baseline && koreanDate(baseline)} · 연가 설정</summary>
+                <summary>기준일 {baseline && koreanDate(baseline)}</summary>
                 <label>
                   기준일
                   <DateField name="occurredAt" value={baseline} onChange={setBaseline} required />
-                </label>
-                <label>
-                  남은 연가 (일)
-                  <input
-                    type="number"
-                    min="0"
-                    inputMode="numeric"
-                    name="annual"
-                    defaultValue={opening?.annual ?? 0}
-                  />
                 </label>
               </details>
             </div>

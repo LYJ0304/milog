@@ -77,6 +77,12 @@ const command = z.discriminatedUnion("op", [
     expectedRate: number.nullable().optional(),
   }),
 ])
+const batchRecord = z.object({
+  id,
+  title: z.string().trim().max(100),
+  type: z.enum(["earn", "deduct", "reward", "convert"]),
+  amount: number.min(1),
+})
 const entryBatch = z.object({
   op: z.literal("entryBatch"),
   reviewId: id.nullable(),
@@ -85,19 +91,23 @@ const entryBatch = z.object({
   included: z.boolean(),
   memo,
   expectedRate: number.nullable(),
+  items: z.array(batchRecord).min(1).max(50),
+})
+const reviewEntries = entryBatch.omit({ newReview: true, items: true }).extend({
+  op: z.literal("reviewEntries"),
+  reviewId: id,
   items: z
     .array(
-      z.object({
-        id,
-        title: z.string().trim().max(100),
-        type: z.enum(["earn", "deduct", "reward", "convert"]),
-        amount: number.min(1),
+      batchRecord.extend({
+        type: z.enum(["earn", "deduct", "reward", "convert", "annual", "adjust"]),
+        amount: number,
+        version: z.iso.datetime().optional(),
       }),
     )
-    .min(1)
     .max(50),
+  removed: z.array(z.object({ id, version: z.iso.datetime() })),
 })
-const mutation = z.union([command, entryBatch])
+const mutation = z.union([command, entryBatch, reviewEntries])
 export class Rule extends Error {}
 function assert(condition: unknown, message = "기록을 찾을 수 없습니다."): asserts condition {
   if (!condition) throw new Rule(message)
@@ -366,9 +376,11 @@ export async function write(userId: string, raw: unknown) {
       .where(eq(users.id, userId))
       .for("update")
     assert(user)
-    if (mutationData.op !== "entryBatch") return apply(tx, mutationData)
+    if (mutationData.op !== "entryBatch" && mutationData.op !== "reviewEntries")
+      return apply(tx, mutationData)
 
-    const { items, newReview, occurredAt, included, memo, expectedRate } = mutationData
+    const { items, occurredAt, included, memo, expectedRate } = mutationData
+    const newReview = mutationData.op === "entryBatch" ? mutationData.newReview : undefined
     let { reviewId } = mutationData
     if (newReview) {
       assert(!reviewId, "새 회차에 등록할 기록을 확인해 주세요.")
@@ -381,16 +393,51 @@ export async function write(userId: string, raw: unknown) {
       reviewId = created.id
     }
 
+    const existing = new Map<string, typeof transactions.$inferSelect>()
+    if (mutationData.op === "reviewEntries") {
+      const [review] = await tx
+        .select()
+        .from(reviews)
+        .where(and(eq(reviews.userId, userId), eq(reviews.id, mutationData.reviewId)))
+      assert(review?.status === "done", "심의를 기록 완료로 저장해 주세요.")
+      const records = await tx
+        .select()
+        .from(transactions)
+        .where(
+          and(eq(transactions.userId, userId), eq(transactions.reviewId, mutationData.reviewId)),
+        )
+      for (const record of records) {
+        if (!record.leaveId && record.initialUsed === null) existing.set(record.id, record)
+      }
+
+      const changes = [...mutationData.removed, ...mutationData.items]
+      assert(new Set(changes.map(({ id }) => id)).size === changes.length, "중복된 내역이 있어요.")
+      for (const { id, version } of changes) {
+        if (version) {
+          assert(
+            existing.get(id)?.updatedAt.toISOString() === version,
+            "심의 내역이 변경되었어요. 창을 닫고 다시 열어 주세요.",
+          )
+        }
+      }
+      for (const { id } of mutationData.removed) {
+        await apply(tx, { op: "delete", target: "entry", id })
+      }
+    }
     const warnings: string[] = []
     for (const item of items) {
+      const old = "version" in item && item.version ? existing.get(item.id) : undefined
+      if (item.type === "annual" || item.type === "adjust")
+        assert(old?.type === item.type, "기존 내역의 유형을 확인해 주세요.")
+
       const warning = await apply(tx, {
         ...item,
         op: "entry",
-        edit: false,
-        occurredAt,
+        edit: !!old,
+        occurredAt: old?.occurredAt ?? occurredAt,
         reviewId,
-        included,
-        memo,
+        included: old?.included ?? included,
+        memo: old?.memo ?? memo,
         expectedRate,
         points: 0,
         annual: 0,

@@ -1,8 +1,26 @@
-# milog
+<p align="center">
+  <img src="src/app/icon.svg" width="80" height="80" alt="">
+</p>
 
-군 복무 중 상벌심의 결과와 휴가를 기록하는 개인용 웹 앱입니다. 상점과 벌점을 합산하고, 포상휴가 전환과 휴가 사용 내역을 반영해 남은 일수를 계산합니다.
+<h1 align="center">milog</h1>
 
-[로컬 개발과 테스트](docs/setup.md) · [서버 배포](docs/setup.md#단일-서버-배포) · [백업과 복원](docs/setup.md#postgresql-백업-및-복원)
+<p align="center">
+  <strong>나의 복무 기록</strong><br>
+  상벌점부터 남은 휴가까지 한눈에 확인하세요.
+</p>
+
+<p align="center">
+  <a href="#docker로-시작하기">시작하기</a> ·
+  <a href="docs/setup.md">로컬 개발과 테스트</a> ·
+  <a href="docs/setup.md#단일-서버-배포">서버 배포</a> ·
+  <a href="docs/setup.md#postgresql-백업-및-복원">백업과 복원</a>
+</p>
+
+## 주요 기능
+
+- **상벌심의 기록** — 회차별 심의 결과를 기록하면 상점과 벌점을 합산합니다.
+- **포상휴가 전환** — 설정한 전환 기준에 따라 상점을 포상휴가로 바꿉니다.
+- **휴가 관리** — 연가와 포상휴가의 사용 계획과 내역을 기록하고 남은 일수를 확인합니다.
 
 ## Docker로 시작하기
 
@@ -30,4 +48,4 @@ bash scripts/setup/env.sh
 ./scripts/compose.sh prod logs app
 ```
 
-앱은 시작 시 마이그레이션을 실행합니다. 계정 생성과 백업 등 이후 명령에도 `./scripts/compose.sh prod`을 사용하세요.
+앱은 시작 시 마이그레이션을 실행합니다. 계정 생성과 백업 등 이후 명령에도 `./scripts/compose.sh prod`를 사용하세요.

@@ -560,6 +560,24 @@ input[type="date"] {
 .login h1 {
   margin: 28px 0 20px;
 }
+.login-switch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--sub);
+}
+.login-switch button {
+  min-height: 32px;
+  color: var(--blue);
+  font-weight: 650;
+  text-underline-offset: 3px;
+}
+.login-switch button:hover:not(:disabled),
+.login-switch button:focus-visible {
+  text-decoration: underline;
+}
 .login .primary {
   margin-top: 10px;
 }

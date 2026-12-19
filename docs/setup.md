@@ -48,11 +48,14 @@ unset PW
 | DATABASE_URL | 개발에서는 postgres://milog:PASSWORD@127.0.0.1:5432/milog 형식. Compose 내장 DB 사용 시 이 줄을 삭제해 db 호스트를 자동 선택합니다. |
 | NEXTAUTH_SECRET | 세션 암호화용 난수. 32바이트 이상을 안전하게 보관하세요. 교체하면 기존 세션이 무효가 됩니다. |
 | NEXTAUTH_URL | 앱의 외부 주소. 로컬은 http://localhost:3000, 인터넷 공개 시 실제 HTTPS 주소를 사용합니다. |
+| APP_IMAGE | compose.prod.yaml 전용 필수 값. 발행된 이미지 주소와 태그 또는 다이제스트를 지정합니다. |
 | APP_PORT | Compose 앱이 호스트 루프백에 바인딩할 포트. 기본값 3000 |
 
 직접 호스팅한 외부 PostgreSQL은 DATABASE_URL만 교체합니다. URL 예약 문자를 인코딩하고 컨테이너에서 접근 가능한 호스트와 인증서 검증이 가능한 TLS 연결을 사용하세요. DB 계정에는 대상 DB와 마이그레이션 스키마 생성 권한이 필요합니다. 내장 DB를 시작하지 않으려면 `docker compose up -d --build --no-deps app`을 실행합니다. Compose 설정 해석을 위해 POSTGRES_PASSWORD 값은 유지합니다.
 
 ## 단일 서버 배포
+
+미리 발행한 이미지는 [GHCR 배포 절차](../README.md#ghcr-이미지로-배포하기)를 따르세요. 아래는 서버에서 직접 빌드하는 방법입니다.
 
 새 서버에서 다음을 실행합니다. 개발용 .env를 재사용한다면 local용 DATABASE_URL 줄을 삭제하고 compose.dev.yaml로 실행했던 db를 기본 설정으로 재생성하세요. 볼륨 이름이 달라지지 않도록 프로젝트 이름을 유지합니다.
 

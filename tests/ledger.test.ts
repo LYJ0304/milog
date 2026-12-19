@@ -49,6 +49,29 @@ it("converts atomically", async () => {
   await add("convert")
   expect(await balance()).toMatchObject({ points: 2, reward: 1 })
 })
+it("converts two days in one entry and validates increases at the original rate", async () => {
+  await add("earn", 32)
+  const id = randomUUID()
+  await add("convert", 2, id)
+  expect((await read(uid)).entries.filter((entry) => entry.type === "convert")).toMatchObject([
+    { id, points: -20, reward: 2, rate: 10 },
+  ])
+  expect(await balance()).toMatchObject({ points: 12, reward: 2 })
+  await write(uid, { op: "settings", rate: 20 })
+  await expect(add("convert", 4, id, true)).rejects.toThrow("부족")
+  await add("convert", 3, id, true)
+  expect(await balance()).toMatchObject({ points: 2, reward: 3 })
+})
+
+it("rejects a multi-day conversion that exceeds the Army cap without spending points", async () => {
+  await write(uid, { op: "serviceProfile", branch: "육군", enlistmentDate: "2026-04-06" })
+  await add("reward", 15)
+  await add("earn", 20)
+  await expect(add("convert", 2)).rejects.toThrow("16일")
+  await expect(add("convert", 0)).rejects.toThrow("일수")
+  expect(await balance()).toMatchObject({ points: 20, reward: 15 })
+})
+
 it("rejects insufficient points", async () => {
   await expect(add("convert")).rejects.toThrow("부족")
   expect((await balance()).reward).toBe(0)

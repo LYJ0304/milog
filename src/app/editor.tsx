@@ -23,6 +23,17 @@ export type EditorState =
   | { op: "review"; item: Review }
   | { op: "leave"; item?: Leave }
   | { op: "settings" }
+const batchKinds = {
+  earn: "상점 등록",
+  convert: "포상휴가 전환",
+  deduct: "벌점 등록",
+  reward: "포상휴가 지급",
+}
+
+function newRecord() {
+  return { id: crypto.randomUUID(), type: "earn" as keyof typeof batchKinds }
+}
+
 export function Editor({
   state: s,
   data,
@@ -42,14 +53,12 @@ export function Editor({
   const item = "item" in s ? s.item : undefined
   const slot = s.op === "entry" ? s.slot : undefined
   const context = slot ?? (s.op === "entry" ? s.review : review)
-  const primaryKinds = [
-    ["earn", "상점"],
-    ["deduct", "벌점"],
-    ["reward", "포상휴가"],
-  ] as const
   const [id] = useState(() => item?.id ?? crypto.randomUUID())
-  const [kind, setKind] = useState<string>(entry?.type || (s.op === "entry" && s.type) || "earn")
-  const otherKind = !primaryKinds.some(([value]) => value === kind)
+  const [kind, setKind] = useState<Entry["type"]>(
+    entry?.type || (s.op === "entry" && s.type) || "earn",
+  )
+  const batch = s.op === "entry" && !entry && !s.type
+  const [records, setRecords] = useState(() => (batch ? [newRecord()] : []))
   const [start, setStart] = useState(leave?.startDate || date)
   const [end, setEnd] = useState(leave?.endDate || date)
   const [days, setDays] = useState(String(leave?.days ?? 1))
@@ -82,6 +91,7 @@ export function Editor({
   const balance = totals(data.entries.filter((t) => t.id !== entry?.id))
   const { missing } = rewardStatus(data.prefs.branch, rate, balance)
   const disabled =
+    !batch &&
     !noEntry &&
     s.op === "entry" &&
     kind === "convert" &&
@@ -99,20 +109,35 @@ export function Editor({
         ? { op: s.op, rate: values.rate || null }
         : noEntry
           ? { op: "review", ...slot, id, status, reviewDate, memo: values.memo }
-          : {
-              ...values,
-              id,
-              edit: !!item,
-              op: s.op,
-              expectedRate: rate,
-              included,
-              reviewId: values.reviewId || null,
-              reviewDate,
-              ...(slot
-                ? { newReview: { ...slot, reviewDate }, occurredAt: reviewDate || date }
-                : {}),
-              ...(review ? { year: review.year, month: review.month, round: review.round } : {}),
-            }
+          : batch
+            ? {
+                op: "entryBatch",
+                reviewId: values.reviewId || null,
+                newReview: slot ? { ...slot, reviewDate } : undefined,
+                occurredAt: slot ? reviewDate || date : values.occurredAt,
+                included,
+                memo: values.memo,
+                expectedRate: rate,
+                items: records.map((record) => ({
+                  ...record,
+                  title: values[`${record.id}-title`] || "",
+                  amount: values[`${record.id}-amount`] || 1,
+                })),
+              }
+            : {
+                ...values,
+                id,
+                edit: !!item,
+                op: s.op,
+                expectedRate: rate,
+                included,
+                reviewId: values.reviewId || null,
+                reviewDate,
+                ...(slot
+                  ? { newReview: { ...slot, reviewDate }, occurredAt: reviewDate || date }
+                  : {}),
+                ...(review ? { year: review.year, month: review.month, round: review.round } : {}),
+              }
     try {
       const result = await save(remove ? { op: "delete", target: s.op, id } : raw)
       if (result.error) {
@@ -231,43 +256,27 @@ export function Editor({
                   </label>
                 </>
               )}
-              {s.op === "entry" && !noEntry && (
+              {s.op === "entry" && !noEntry && !batch && (
                 <>
-                  <div className="choices" role="group" aria-label="기록 유형">
-                    {primaryKinds.map(([value, label]) => (
-                      <button
-                        type="button"
-                        key={value}
-                        aria-pressed={kind === value}
-                        onClick={() => setKind(value)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      aria-pressed={otherKind}
-                      onClick={() => {
-                        if (!otherKind) setKind("annual")
-                      }}
+                  <label>
+                    기록 유형
+                    <select
+                      name="type"
+                      value={kind}
+                      onChange={(e) => setKind(e.target.value as Entry["type"])}
                     >
-                      기타
-                    </button>
-                  </div>
-                  {otherKind && (
-                    <label>
-                      기타 기록 유형
-                      <select value={kind} onChange={(e) => setKind(e.target.value)}>
-                        <option value="annual">연가 지급</option>
-                        <option value="adjust">상점 조정</option>
-                        <option value="convert" disabled={!rate}>
-                          휴가 전환
+                      {Object.entries(batchKinds).map(([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
                         </option>
-                        {entry?.type === "initial" && <option value="initial">초기 보유량</option>}
-                      </select>
-                    </label>
-                  )}
-                  <input type="hidden" name="type" value={kind} />
+                      ))}
+                      {(entry?.type === "annual" || s.type === "annual") && (
+                        <option value="annual">연가 지급</option>
+                      )}
+                      {entry?.type === "adjust" && <option value="adjust">상점 조정</option>}
+                      {entry?.type === "initial" && <option value="initial">초기 보유량</option>}
+                    </select>
+                  </label>
                   {kind === "initial" ? (
                     <div className="flex gap-2">
                       {(["points", "annual", "reward"] as const).map((k, i) => (
@@ -329,6 +338,80 @@ export function Editor({
                     />
                   </label>
                 </>
+              )}
+              {batch && !noEntry && (
+                <div className="record-list">
+                  {records.map((record, index) => (
+                    <fieldset key={record.id} className="record-item" disabled={busy}>
+                      <legend className="sr-only">{index + 1}번째 내역</legend>
+                      <div className="flex items-center gap-2">
+                        <select
+                          aria-label="기록 유형"
+                          value={record.type}
+                          onChange={(e) => {
+                            const type = e.target.value as keyof typeof batchKinds
+                            setRecords((items) =>
+                              items.map((item) =>
+                                item.id === record.id ? { ...item, type } : item,
+                              ),
+                            )
+                          }}
+                        >
+                          {Object.entries(batchKinds).map(([value, label]) => (
+                            <option key={value} value={value}>
+                              {label}
+                            </option>
+                          ))}
+                        </select>
+                        {records.length > 1 && (
+                          <button
+                            type="button"
+                            aria-label={`${index + 1}번째 내역 삭제`}
+                            onClick={() =>
+                              setRecords((items) => items.filter((item) => item.id !== record.id))
+                            }
+                          >
+                            <Trash2 size={18} />
+                          </button>
+                        )}
+                      </div>
+                      <label>
+                        사유
+                        <input name={`${record.id}-title`} maxLength={100} />
+                      </label>
+                      {record.type === "convert" ? (
+                        <small>
+                          {included
+                            ? "초기 기록에 반영되어 상점을 차감하지 않아요."
+                            : rate
+                              ? `상점 ${rate}점 → 포상휴가 1일`
+                              : "설정에서 전환 기준을 입력하세요."}
+                        </small>
+                      ) : (
+                        <label>
+                          {record.type === "reward" ? "휴가 일수" : "점수"}
+                          <input
+                            key={record.type}
+                            name={`${record.id}-amount`}
+                            type="number"
+                            min={1}
+                            max={1000000}
+                            required
+                            defaultValue={1}
+                          />
+                        </label>
+                      )}
+                    </fieldset>
+                  ))}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={busy || records.length >= 50}
+                    onClick={() => setRecords((items) => [...items, newRecord()])}
+                  >
+                    + 추가
+                  </Button>
+                </div>
               )}
               {s.op === "entry" && (
                 <details>
@@ -432,7 +515,7 @@ export function Editor({
                       checked={included}
                       onChange={(e) => setOverride(e.target.checked)}
                     />
-                    초기 기록에 포함된 내역
+                    초기 기록에 이미 반영됨
                   </label>
                   {included && (
                     <small>내역만 저장하고 잔액과 누적 일수에는 다시 더하지 않아요.</small>
@@ -474,12 +557,24 @@ export function Editor({
                     <Trash2 size={20} />
                   </button>
                 )}
-                <Button disabled={busy || disabled} className="primary flex-1">
+                <Button
+                  disabled={
+                    busy ||
+                    disabled ||
+                    (!noEntry &&
+                      batch &&
+                      !rate &&
+                      records.some((record) => record.type === "convert"))
+                  }
+                  className="primary flex-1"
+                >
                   {busy
                     ? "저장 중…"
-                    : !noEntry && s.op === "entry" && kind === "convert" && !entry
-                      ? "전환하기"
-                      : "저장하기"}
+                    : batch && !noEntry
+                      ? `${records.length}건 저장`
+                      : !noEntry && s.op === "entry" && kind === "convert" && !entry
+                        ? "전환하기"
+                        : "저장하기"}
                 </Button>
               </div>
             </div>

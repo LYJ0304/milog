@@ -96,3 +96,9 @@ docker compose exec -T db pg_restore -U milog -d milog_restore --no-owner --exit
 ```
 
 복원본을 확인하려면 DATABASE_URL 마지막 DB 이름을 milog_restore로 바꾸고 앱을 재생성합니다. 덤프에는 암호 해시와 개인 기록이 있으므로 암호화해 별도 보관하세요. 설정의 JSON 내보내기는 사용자 기록 확인용입니다. 볼륨을 삭제하는 `down -v`는 피하세요.
+
+## ARM64 이미지 발행
+
+PR에서는 CI 검사만 실행합니다. `main`에 푸시하면 같은 커밋의 검사가 통과한 후 GHCR에 `ghcr.io/lyj0304/milog:<커밋 SHA>`를 발행합니다. 발행 전후에 익명 다운로드 권한을 검사합니다. 최초 발행 후 GitHub Packages의 milog 설정에서도 **Private** 표시를 확인하세요.
+
+CI는 발행된 이미지를 digest로 내려받아 Linux ARM64 여부와 임시 DB를 사용한 앱 기동을 검증합니다. 발행 작업은 한 번에 하나씩 실행하며, 검증 시점에 `main`의 최신 커밋인 경우에만 `latest`를 갱신합니다. 배포 시 성공한 작업의 요약에서 `ghcr.io/lyj0304/milog@sha256:…` 전체를 복사해 `APP_IMAGE`로 지정할 수 있습니다. 비공개 이미지를 받으려면 먼저 패키지 읽기 권한이 있는 계정으로 `docker login ghcr.io`를 실행하세요.

@@ -1,4 +1,5 @@
 "use client"
+import { PointsCalculator } from "./points-calculator"
 import { OpeningDialog } from "./opening"
 import { DateField } from "./date-field"
 import { useState, useEffect } from "react"
@@ -323,6 +324,7 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
   const [tab, setTab] = useState(0)
   const [history, setHistory] = useState(false)
   const [focus, setFocus] = useState<Review>()
+  const [calculatorOpen, setCalculatorOpen] = useState(false)
   const [editor, open] = useState<EditorState | null>(null)
   const [showOpening, setOpening] = useState(
     !prefs.onboardingCompletedAt && !prefs.onboardingSkippedAt,
@@ -782,6 +784,9 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
             </section>
             <section>
               <h2>상점 및 휴가</h2>
+              <button type="button" className="row" onClick={() => setCalculatorOpen(true)}>
+                상점 계산기{arrow}
+              </button>
               <button className="row" onClick={() => open({ op: "settings" })}>
                 전환 기준<small>{rate ? rate + "점당 1일" : "미설정"}</small>
                 {arrow}
@@ -826,6 +831,15 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
           </div>
         )}
       </main>
+      {calculatorOpen && (
+        <PointsCalculator
+          userId={prefs.userId}
+          points={points}
+          remainingDays={remainingService}
+          theme={prefs.theme}
+          close={() => setCalculatorOpen(false)}
+        />
+      )}
       {showOpening && <OpeningDialog data={data} date={date} close={() => setOpening(false)} />}
       {warning && (
         <div role="alert" className="notice">

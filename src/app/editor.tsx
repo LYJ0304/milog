@@ -9,6 +9,8 @@ import {
   labels,
   statuses,
   totals,
+  openingOf,
+  rewardStatus,
   roundName,
   type Slot,
   type Entry,
@@ -26,10 +28,12 @@ export function Editor({
   data,
   date,
   change,
+  onWarning,
 }: {
   state: EditorState
   data: Data
   date: string
+  onWarning: (message: string) => void
   change: (s: EditorState | null) => void
 }) {
   const entry = s.op === "entry" ? s.item : undefined
@@ -48,12 +52,37 @@ export function Editor({
   const [status, setStatus] = useState(review?.status || "done")
   const rate = entry?.type === "convert" ? entry.rate : data.prefs.rate
   const noEntry = slot && status === "none"
+  const opening = openingOf(data.entries)
+  const [leaveStatus, setLeaveStatus] = useState(leave?.status ?? "planned")
+  const [occurred, setOccurred] = useState(
+    entry?.occurredAt ??
+      (s.op === "entry" ? s.review?.reviewDate : null) ??
+      (context ? undefined : date),
+  )
+  const [override, setOverride] = useState(entry?.included ?? leave?.included)
+  const eligible =
+    opening &&
+    ((s.op === "entry" && !noEntry && kind !== "initial") ||
+      (s.op === "leave" && leaveStatus === "used"))
+  // An undated round can only suggest inclusion if its entire month predates the opening.
+  const roundMonth = context && context.year + "-" + String(context.month).padStart(2, "0")
+  const recordDate = s.op === "leave" ? end : occurred
+  const historical =
+    opening &&
+    (recordDate
+      ? recordDate < opening.occurredAt
+      : roundMonth && roundMonth < opening.occurredAt.slice(0, 7))
+  const included = !!eligible && (override ?? !!historical)
+  const balance = totals(data.entries.filter((t) => t.id !== entry?.id))
+  const { missing } = rewardStatus(data.prefs.branch, rate, balance)
   const disabled =
     !noEntry &&
     s.op === "entry" &&
     kind === "convert" &&
-    entry?.type !== "convert" &&
-    (!rate || totals(data.entries).points - (entry?.points ?? 0) < rate)
+    (!rate ||
+      (!included &&
+        (entry?.type !== "convert" || entry.included) &&
+        (missing === 0 || balance.points < rate)))
   async function submit(form: FormData, remove = false) {
     if (busy) return
     setBusy(true)
@@ -70,6 +99,7 @@ export function Editor({
               edit: !!item,
               op: s.op,
               expectedRate: rate,
+              included,
               reviewId: values.reviewId || null,
               reviewDate,
               ...(slot
@@ -78,11 +108,12 @@ export function Editor({
               ...(review ? { year: review.year, month: review.month, round: review.round } : {}),
             }
     try {
-      const message = await save(remove ? { op: "delete", target: s.op, id } : raw)
-      if (message) {
-        setError(message)
+      const result = await save(remove ? { op: "delete", target: s.op, id } : raw)
+      if (result.error) {
+        setError(result.error)
         return
       }
+      if (result.warning) onWarning(result.warning)
       change(null)
     } catch {
       setError("연결을 확인하고 다시 시도해 주세요.")
@@ -208,7 +239,7 @@ export function Editor({
                       <option value="convert" disabled={!rate}>
                         휴가 전환
                       </option>
-                      <option value="initial">초기 보유량</option>
+                      {entry?.type === "initial" && <option value="initial">초기 보유량</option>}
                     </select>
                     <input type="hidden" name="type" value={kind} />
                   </div>
@@ -229,9 +260,15 @@ export function Editor({
                     </div>
                   ) : kind === "convert" ? (
                     <p>
-                      {rate
-                        ? rate + "점 차감 → 포상휴가 1일 추가" + (disabled ? " · 상점 부족" : "")
-                        : "설정에서 전환 기준을 입력하세요."}
+                      {included
+                        ? "초기 기록에 포함되어 상점을 차감하지 않아요."
+                        : disabled && missing === 0
+                          ? "육군 포상휴가 16일을 모두 획득했어요."
+                          : rate
+                            ? rate +
+                              "점 차감 → 포상휴가 1일 추가" +
+                              (disabled ? " · 상점 부족" : "")
+                            : "설정에서 전환 기준을 입력하세요."}
                     </p>
                   ) : (
                     <label>
@@ -251,7 +288,8 @@ export function Editor({
                           entry && entry.type === kind
                             ? kind === "adjust"
                               ? entry.points
-                              : Math.abs(entry.points || entry.annual || entry.reward)
+                              : (entry.requestedReward ??
+                                Math.abs(entry.points || entry.annual || entry.reward))
                             : 1
                         }
                       />
@@ -274,7 +312,7 @@ export function Editor({
                   {slot ? (
                     <label>
                       심의 날짜 (선택)
-                      <DateField name="reviewDate" />
+                      <DateField name="reviewDate" value={occurred ?? ""} onChange={setOccurred} />
                     </label>
                   ) : (
                     <>
@@ -283,7 +321,8 @@ export function Editor({
                         <DateField
                           required
                           name="occurredAt"
-                          defaultValue={entry?.occurredAt || s.review?.reviewDate || date}
+                          value={occurred ?? date}
+                          onChange={setOccurred}
                         />
                       </label>
                       <label>
@@ -326,7 +365,11 @@ export function Editor({
                   </label>
                   <label>
                     상태
-                    <select name="status" defaultValue={leave?.status}>
+                    <select
+                      name="status"
+                      value={leaveStatus}
+                      onChange={(e) => setLeaveStatus(e.target.value)}
+                    >
                       {Object.entries(statuses).map(([k, v]) => (
                         <option key={k} value={k}>
                           {v}
@@ -372,6 +415,21 @@ export function Editor({
                     />
                   </label>
                 </>
+              )}
+              {eligible && (
+                <div>
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={included}
+                      onChange={(e) => setOverride(e.target.checked)}
+                    />
+                    초기 기록에 포함된 내역
+                  </label>
+                  {included && (
+                    <small>내역만 저장하고 잔액과 누적 일수에는 다시 더하지 않아요.</small>
+                  )}
+                </div>
               )}
               {(s.op === "leave" || s.op === "review") && (
                 <label>

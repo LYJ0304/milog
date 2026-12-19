@@ -22,6 +22,13 @@
       "when": 1797670632874,
       "tag": "0002_default_reward_rate",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797680024810,
+      "tag": "0003_onboarding_reward_cap",
+      "breakpoints": true
     }
   ]
 }

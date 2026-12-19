@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm"
 import { read, write } from "@/lib/ledger"
 import { client, db } from "@/lib/db"
 import { users, settings } from "@/lib/schema"
-import { totals, slots, changes } from "@/lib/model"
+import { totals, slots, changes, rewardStatus } from "@/lib/model"
 let uid: string
 const ids: string[] = []
 beforeEach(async () => {
@@ -18,7 +18,7 @@ afterAll(async () => {
   for (const id of ids) await db.delete(users).where(eq(users.id, id))
   await client.end()
 })
-const add = (type: string, amount = 1, id = randomUUID(), edit = false) =>
+const add = (type: string, amount = 1, id: string = randomUUID(), edit = false) =>
   write(uid, { op: "entry", id, type, amount, occurredAt: "2026-07-01", expectedRate: 10, edit })
 const balance = async () => {
   const d = await read(uid)
@@ -164,4 +164,208 @@ it("defaults to 10 points per day and only converts on request", async () => {
   await add("convert")
   expect(await balance()).toMatchObject({ points: 0, reward: 1 })
   await expect(add("convert")).rejects.toThrow("부족")
+})
+
+const opening = {
+  op: "opening",
+  id: null,
+  branch: "육군",
+  points: 15,
+  reward: 4,
+  used: 3,
+  occurredAt: "2025-06-01",
+}
+it("can defer onboarding, save zeroes and correct a single opening", async () => {
+  await write(uid, { op: "skip" })
+  expect((await read(uid)).prefs.onboardingSkippedAt).toBeInstanceOf(Date)
+  const zero = { ...opening, points: 0, reward: 0, used: 0, annual: 7 }
+  const results = await Promise.allSettled([write(uid, zero), write(uid, zero)])
+  expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1)
+  const { prefs, entries } = await read(uid)
+  expect(prefs.onboardingCompletedAt).toBeInstanceOf(Date)
+  expect(prefs.onboardingSkippedAt).toBeNull()
+  expect(entries).toHaveLength(1)
+  const id = entries[0].id
+  await add("earn", 1)
+  await write(uid, { ...opening, id })
+  expect(await balance()).toMatchObject({
+    points: 16,
+    annual: 7,
+    reward: 4,
+    rewardAcquired: 7,
+    used: 3,
+  })
+  await expect(add("reward", 1, id, true)).rejects.toThrow()
+  await expect(write(uid, { op: "delete", target: "entry", id })).rejects.toThrow()
+})
+it("validates initial quantities, dates and the existing branch on the server", async () => {
+  await db.update(settings).set({ branch: "육군" }).where(eq(settings.userId, uid))
+  for (const invalid of [
+    { points: -1 },
+    { annual: -1 },
+    { annual: 1.5 },
+    { annual: "" },
+    { annual: 25, branch: "해군" },
+    { reward: 0.5 },
+    { used: "" },
+    { occurredAt: "9999-12-30" },
+    { reward: 14, branch: "공군" },
+  ]) {
+    await expect(write(uid, { ...opening, ...invalid })).rejects.toThrow()
+  }
+  expect((await read(uid)).entries).toHaveLength(0)
+})
+it("excludes restored reviews, conversions and past leave from balances and progress", async () => {
+  const past = {
+    op: "entry",
+    type: "earn",
+    amount: 5,
+    id: randomUUID(),
+    included: true,
+    occurredAt: "2025-04-03",
+    newReview: { year: 2025, month: 4, round: 1, reviewDate: null },
+  }
+  await expect(write(uid, past)).rejects.toThrow("초기 기록")
+  await write(uid, opening)
+  await write(uid, past)
+  const reviewId = (await read(uid)).rounds[0].id
+  await write(uid, {
+    ...past,
+    newReview: undefined,
+    reviewId,
+    id: randomUUID(),
+    type: "convert",
+    expectedRate: 10,
+  })
+  await write(uid, {
+    op: "leave",
+    type: "reward",
+    status: "used",
+    id: randomUUID(),
+    included: true,
+    startDate: "2025-05-01",
+    endDate: "2025-05-03",
+    days: 3,
+  })
+  const b = await balance()
+  expect(b).toMatchObject({
+    points: 15,
+    earned: 0,
+    reward: 4,
+    used: 3,
+    rewardAcquired: 7,
+    rewardUsed: 3,
+  })
+  expect(rewardStatus("육군", 10, b)).toMatchObject({
+    missing: 9,
+    equivalent: 85,
+    target: 160,
+    needed: 75,
+    convertible: 1,
+  })
+  expect(rewardStatus("육군", null, b)).toMatchObject({ target: null, convertible: 0 })
+  await write(uid, { ...past, newReview: undefined, reviewId, edit: true, included: false })
+  expect((await balance()).points).toBe(20)
+})
+it.each([
+  [14, 2, 2],
+  [15, 2, 1],
+  [15, 3, 1],
+  [16, 2, 0],
+])("clips %i + %i to credit %i days", async (acquired, requested, actual) => {
+  await write(uid, { ...opening, reward: acquired - opening.used })
+  await leave("reward", "planned")
+  await leave("reward")
+  const warning = await add("reward", requested)
+  if (actual < requested) expect(warning).toContain("16일")
+  else expect(warning).toBeUndefined()
+  expect((await read(uid)).entries.find((t) => t.type === "reward")).toMatchObject({
+    reward: actual,
+    requestedReward: requested,
+  })
+  await add("earn", 100)
+  await expect(add("convert")).rejects.toThrow("16일")
+  const b = await balance()
+  expect(b).toMatchObject({
+    points: 115,
+    rewardAcquired: 16,
+    rewardUsed: 5,
+    reward: 11,
+    planned: 2,
+  })
+  expect(rewardStatus("육군", 10, b)).toMatchObject({
+    equivalent: 160,
+    missing: 0,
+    convertible: 0,
+    needed: 0,
+  })
+})
+it("serializes grants and conversions for the last available day", async () => {
+  await write(uid, { ...opening, points: 30, reward: 12 })
+  await Promise.allSettled([add("convert"), add("convert"), add("reward", 2)])
+  const { entries } = await read(uid)
+  expect(entries.filter((t) => t.type === "convert").length).toBeLessThanOrEqual(1)
+  const grant = entries.find((t) => t.type === "reward")!
+  expect(grant.requestedReward).toBe(2)
+  expect(await balance()).toMatchObject({
+    points: grant.reward === 1 ? 30 : 20,
+    rewardAcquired: 16,
+  })
+})
+it("never re-credits overflow after deleting another grant or editing a memo", async () => {
+  await write(uid, opening)
+  const prior = randomUUID(),
+    partial = randomUUID()
+  await add("reward", 8, prior)
+  await add("reward", 3, partial)
+  await write(uid, { op: "delete", target: "entry", id: prior })
+  await write(uid, {
+    op: "entry",
+    type: "reward",
+    id: partial,
+    edit: true,
+    amount: 3,
+    memo: "updated",
+    occurredAt: "2025-07-01",
+  })
+  expect((await balance()).rewardAcquired).toBe(8)
+})
+it.each(["해군", "공군"])("does not apply the Army limit to %s", async (branch) => {
+  await write(uid, { ...opening, branch, reward: 14 })
+  await add("reward", 3)
+  await add("convert")
+  expect((await balance()).rewardAcquired).toBe(21)
+  expect(rewardStatus(branch, 10, await balance()).limit).toBeNull()
+})
+
+it("limits Army annual grants across initial edits, leave usage and concurrent awards", async () => {
+  await write(uid, { ...opening, annual: 23 })
+  await leave("annual")
+  const results = await Promise.allSettled([add("annual"), add("annual")])
+  expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1)
+  expect((await balance()).annual).toBe(22)
+  const { entries } = await read(uid)
+  const id = entries.find((t) => t.type === "initial")!.id
+  await expect(write(uid, { ...opening, id, annual: 24 })).rejects.toThrow("24일")
+  await write(uid, { ...opening, id, annual: 0 })
+  expect((await read(uid)).entries.find((t) => t.id === id)?.annual).toBe(0)
+})
+it("excludes restored annual grants and checks them again if counted", async () => {
+  await write(uid, { ...opening, annual: 24 })
+  const restored = {
+    op: "entry",
+    id: randomUUID(),
+    type: "annual",
+    amount: 5,
+    included: true,
+    occurredAt: "2025-05-01",
+  }
+  await write(uid, restored)
+  expect((await balance()).annual).toBe(24)
+  await expect(write(uid, { ...restored, edit: true, included: false })).rejects.toThrow("24일")
+})
+it.each(["해군", "공군"])("keeps the Army annual limit separate from %s", async (branch) => {
+  await write(uid, { ...opening, branch, annual: 25 })
+  await add("annual", 2)
+  expect((await balance()).annual).toBe(27)
 })

@@ -1,4 +1,5 @@
 "use client"
+import { OpeningDialog } from "./opening"
 import { DateField } from "./date-field"
 import { useState, useEffect } from "react"
 import { signIn, signOut } from "next-auth/react"
@@ -19,6 +20,8 @@ import {
   branches,
   slots,
   totals,
+  openingOf,
+  rewardStatus,
   changes,
   koreanDate,
   leaveRange,
@@ -281,19 +284,39 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
   const [history, setHistory] = useState(false)
   const [focus, setFocus] = useState<Review>()
   const [editor, open] = useState<EditorState | null>(null)
-  const { remaining, points, annual, reward, earned, planned, used, available } = totals(
-    entries,
-    list,
+  const [showOpening, setOpening] = useState(
+    !prefs.onboardingCompletedAt && !prefs.onboardingSkippedAt,
   )
+  const [warning, setWarning] = useState("")
+  const opening = openingOf(entries)
+  const balance = totals(entries, list)
+  const {
+    remaining,
+    points,
+    annual,
+    reward,
+    earned,
+    planned,
+    used,
+    available,
+    rewardUsed,
+    rewardAcquired,
+    initialUsed,
+  } = balance
   const { rate } = prefs
+  const { limit, missing, convertible, target, equivalent, needed } = rewardStatus(
+    prefs.branch,
+    rate,
+    balance,
+  )
   const year = Number(date.slice(0, 4))
   const weekday = new Intl.DateTimeFormat("ko-KR", {
     timeZone: "Asia/Seoul",
     weekday: "long",
   }).format(new Date(date))
   const records = entries.filter((t) => !t.leaveId)
-  const initial = records.filter((t) => t.type === "initial")
-  const grants = records.filter((t) => t.annual || t.reward)
+  const initial = records.filter((t) => t.type === "initial" && t.initialUsed === null)
+  const grants = records.filter((t) => t.annual || t.reward || t.type === "reward")
   const plannedLeaves = list.filter((l) => l.status === "planned").reverse()
   const next = plannedLeaves[0]
   const completed = list.filter((l) => l.status === "used")
@@ -307,14 +330,26 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
   }
   const addEntry = () => open({ op: "entry" })
   const addLeave = () => open({ op: "leave" })
-  const addInitial = () => open({ op: "entry", type: "initial" })
+  const addInitial = () => setOpening(true)
   function entryRow(t: Entry) {
     return (
-      <button key={t.id} className="row" onClick={() => open({ op: "entry", item: t })}>
+      <button
+        key={t.id}
+        className="row"
+        onClick={() => (t.id === opening?.id ? addInitial() : open({ op: "entry", item: t }))}
+      >
         <span>
           {t.title}
           <small>
             {koreanDate(t.occurredAt, year)}
+            {t.requestedReward != null &&
+              t.requestedReward > t.reward &&
+              " · 지급 " +
+                t.requestedReward +
+                "일 중 한도 초과 " +
+                (t.requestedReward - t.reward) +
+                "일"}
+            {t.included && " · " + changes([{ ...t, included: false }])}
             {t.memo && " · " + t.memo}
           </small>
         </span>
@@ -328,10 +363,13 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
         <span>
           {leaveType(l)}
           {home ? " 사용" : l.memo && " · " + l.memo}
-          <small>{leaveRange(l, year)}</small>
+          <small>
+            {leaveRange(l, year)}
+            {l.included && " · 초기값 포함"}
+          </small>
         </span>
         <b>
-          {l.status === "used" ? "−" : ""}
+          {l.status === "used" && !l.included ? "−" : ""}
           {l.days}일
         </b>
       </button>
@@ -421,7 +459,7 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
           {arrow}
         </button>
       )}
-      {empty && (
+      {!showOpening && !opening && (empty || prefs.onboardingSkippedAt) && (
         <button className="upcoming" onClick={addInitial}>
           지금 가진 상점과 휴가 입력하기{arrow}
         </button>
@@ -454,7 +492,7 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
           </button>
         )}
       </div>
-      {rate && (
+      {rate && missing !== 0 && (
         <progress
           aria-label="포상휴가 전환 진행률"
           max={rate}
@@ -462,13 +500,13 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
         />
       )}
       <div className="between info">
-        {rate ? (
+        {missing === 0 ? (
+          <span>상점은 계속 쌓여요</span>
+        ) : rate ? (
           <span>
             {rate}점당 1일 ·{" "}
             <b className="blue">
-              {points >= rate
-                ? Math.floor(points / rate) + "일 전환 가능"
-                : rate - points + "점 더 필요"}
+              {convertible ? convertible + "일 전환 가능" : rate - points + "점 더 필요"}
             </b>
           </span>
         ) : (
@@ -476,9 +514,11 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
             전환 기준 설정 {arrow}
           </button>
         )}
-        <span>누적 획득 {earned}점</span>
+        <span>
+          {opening ? "초기값 제외" : "누적"} 획득 {earned}점
+        </span>
       </div>
-      {rate && points >= rate && (
+      {convertible > 0 && (
         <button className="link" onClick={() => open({ op: "entry", type: "convert" })}>
           포상휴가 전환 {arrow}
         </button>
@@ -520,6 +560,41 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
             <div className="overview">
               {summary}
               {pointsView}
+              {limit && (
+                <section className="goal">
+                  <div className="between">
+                    <h2>누적 포상휴가</h2>
+                    <b>
+                      {rewardAcquired}일 <span className="muted">/ {limit}일</span>
+                    </b>
+                  </div>
+                  <progress
+                    aria-label="육군 포상휴가 달성률"
+                    max={limit}
+                    value={Math.min(limit, rewardAcquired)}
+                  />
+                  <div className="between info">
+                    <span>
+                      사용 {rewardUsed}일 · 보유 {reward}일 · 남은 한도 {missing}일
+                    </span>
+                    <b className="blue">{Math.min(100, (rewardAcquired * 100) / limit)}%</b>
+                  </div>
+                  {target && (
+                    <div className="between info">
+                      <span>
+                        상점 환산 {equivalent} / {target}점
+                      </span>
+                      <span>
+                        {needed
+                          ? "목표까지 " + needed + "점"
+                          : missing
+                            ? "전환 시 한도 달성"
+                            : "한도 달성"}
+                      </span>
+                    </div>
+                  )}
+                </section>
+              )}
             </div>
             <section className="recent">
               <div className="between">
@@ -585,9 +660,17 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
               </section>
             </div>
             <div>
-              {!!completed.length && (
+              {(completed.length > 0 || initialUsed > 0) && (
                 <section>
                   <h2>사용 내역</h2>
+                  {initialUsed > 0 && (
+                    <button className="row" onClick={addInitial}>
+                      <span>
+                        기준일까지 사용한 포상휴가<small>초기 기록</small>
+                      </span>
+                      <b>{initialUsed}일</b>
+                    </button>
+                  )}
                   {completed.map((l) => leaveRow(l))}
                 </section>
               )}
@@ -612,13 +695,14 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
         {tab === 3 && (
           <div className="settings">
             <h1>설정</h1>
-            {prefs.branch && prefs.enlistmentDate && (
+            {prefs.branch && (
               <section>
                 <h2>계정</h2>
                 <div className="row">
                   복무 정보
                   <small>
-                    {prefs.branch} · {koreanDate(prefs.enlistmentDate)} 입대
+                    {prefs.branch}
+                    {prefs.enlistmentDate && " · " + koreanDate(prefs.enlistmentDate) + " 입대"}
                   </small>
                 </div>
               </section>
@@ -629,13 +713,12 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
                 전환 기준<small>{rate ? rate + "점당 1일" : "미설정"}</small>
                 {arrow}
               </button>
-              {initial.length ? (
-                initial.map(entryRow)
-              ) : (
-                <button className="row" onClick={addInitial}>
-                  초기 보유량 등록{plus}
-                </button>
-              )}
+              <button className="row" onClick={addInitial}>
+                초기 기록
+                <small>{opening ? koreanDate(opening.occurredAt) + " 기준" : "입력하기"}</small>
+                {arrow}
+              </button>
+              {initial.map(entryRow)}
             </section>
             <section>
               <h2>화면</h2>
@@ -662,7 +745,23 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
           </div>
         )}
       </main>
-      {editor && <Editor key={editor.op} state={editor} data={data} date={date} change={open} />}
+      {showOpening && <OpeningDialog data={data} date={date} close={() => setOpening(false)} />}
+      {warning && (
+        <div role="alert" className="notice">
+          <span>{warning}</span>
+          <button onClick={() => setWarning("")}>확인</button>
+        </div>
+      )}
+      {editor && (
+        <Editor
+          onWarning={setWarning}
+          key={editor.op}
+          state={editor}
+          data={data}
+          date={date}
+          change={open}
+        />
+      )}
     </div>
   )
 }

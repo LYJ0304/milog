@@ -334,12 +334,15 @@ export async function write(userId: string, raw: unknown) {
       assert(rate, "설정에서 전환 기준을 등록해 주세요.")
       if (!wasConversion)
         assert(c.expectedRate === rate, "전환 기준이 변경되었습니다. 새로고침해 주세요.")
-      if (!included && (!wasConversion || old.included)) {
-        assert(available > 0, "육군 포상휴가 16일을 모두 획득했어요. 상점은 차감되지 않았어요.")
-        assert(balance.points >= rate, "보유 상점이 부족합니다.")
+      assert(amount > 0, "전환할 일수를 확인해 주세요.")
+      const cost = rate * amount
+      assert(cost <= 2147483647, "한 번에 전환할 수 있는 점수를 초과했어요.")
+      if (!included && (!wasConversion || old.included || amount > old.reward)) {
+        assert(amount <= available, `육군 포상휴가 ${armyLimit}일 한도를 초과했어요.`)
+        assert(balance.points >= cost, "보유 상점이 부족합니다.")
       }
-      points = -rate
-      reward = 1
+      points = -cost
+      reward = amount
     } else {
       assert(type === "adjust" ? amount !== 0 : amount > 0, "수량을 확인해 주세요.")
       if (type === "annual") annual = amount

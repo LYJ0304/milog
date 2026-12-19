@@ -911,3 +911,18 @@ input[type="date"] {
     padding-bottom: calc(148px + env(safe-area-inset-bottom));
   }
 }
+
+.conversion-fields,
+.conversion-summary {
+  display: grid;
+  gap: 8px;
+}
+.conversion-stepper {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  gap: 8px;
+}
+.conversion-stepper button {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}

@@ -1,0 +1,2 @@
+ALTER TABLE "transactions" DROP CONSTRAINT "conversion";--> statement-breakpoint
+ALTER TABLE "transactions" ADD CONSTRAINT "conversion" CHECK (("transactions"."type"='convert' and "transactions"."conversion_rate" is not null and "transactions"."conversion_rate">0 and "transactions"."points_delta"::bigint=-"transactions"."conversion_rate"::bigint * "transactions"."reward_leave_delta" and "transactions"."reward_leave_delta">0 and "transactions"."annual_leave_delta"=0) or ("transactions"."type"<>'convert' and "transactions"."conversion_rate" is null));

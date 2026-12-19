@@ -73,8 +73,7 @@ nav button,
 .upcoming,
 .split,
 .switch,
-.check,
-.choices {
+.check {
   display: flex;
   align-items: center;
 }
@@ -511,33 +510,24 @@ input[type="date"] {
   margin: 0;
 }
 .choices {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
   background: var(--field);
   padding: 4px;
   border-radius: 12px;
   font-size: 14px;
 }
 .choices button {
-  flex: 1;
+  min-height: 44px;
+  padding: 4px;
   color: var(--sub);
   border-radius: 9px;
-}
-.choices button:nth-child(3) {
-  flex: 1.55;
-}
-.choices select {
-  width: 30%;
-  font-size: 14px;
-  margin: 0;
-  padding: 0 3px;
-  height: 44px;
 }
 .choices [aria-pressed="true"] {
   background: var(--bg);
   color: var(--blue);
   font-weight: 680;
-}
-.kind {
-  font-size: 17px;
 }
 .quantity {
   font-size: 26px;

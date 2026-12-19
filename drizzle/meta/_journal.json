@@ -36,6 +36,13 @@
       "when": 1797690078460,
       "tag": "0004_shiny_crystal",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797691003874,
+      "tag": "0005_happy_shiva",
+      "breakpoints": true
     }
   ]
 }

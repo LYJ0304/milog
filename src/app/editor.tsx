@@ -22,7 +22,7 @@ export type EditorState =
   | { op: "entry"; item?: Entry; type?: Entry["type"]; review?: Review; slot?: Slot }
   | { op: "review"; item: Review }
   | { op: "leave"; item?: Leave }
-  | { op: "settings"; field: "theme" | "rate" }
+  | { op: "settings" }
 export function Editor({
   state: s,
   data,
@@ -90,7 +90,7 @@ export function Editor({
     const reviewDate = values.reviewDate || null
     const raw =
       s.op === "settings"
-        ? { op: s.op, [s.field]: values[s.field] || null }
+        ? { op: s.op, rate: values.rate || null }
         : noEntry
           ? { op: "review", ...slot, id, status, reviewDate, memo: values.memo }
           : {
@@ -141,9 +141,7 @@ export function Editor({
               {context
                 ? roundName(context) + " 심의"
                 : s.op === "settings"
-                  ? s.field === "rate"
-                    ? "전환 기준"
-                    : "화면 모드"
+                  ? "전환 기준"
                   : s.op === "leave"
                     ? item
                       ? "휴가 일정 수정"
@@ -163,27 +161,18 @@ export function Editor({
             }}
           >
             <div className="fields">
-              {s.op === "settings" &&
-                (s.field === "rate" ? (
-                  <label>
-                    포상휴가 1일 전환 기준 (점)
-                    <input
-                      name="rate"
-                      type="number"
-                      min="1"
-                      placeholder="미설정"
-                      defaultValue={data.prefs.rate ?? ""}
-                    />
-                  </label>
-                ) : (
-                  <label>
-                    화면 모드
-                    <select name="theme" defaultValue={data.prefs.theme}>
-                      <option value="light">라이트</option>
-                      <option value="dark">다크</option>
-                    </select>
-                  </label>
-                ))}
+              {s.op === "settings" && (
+                <label>
+                  포상휴가 1일 전환 기준 (점)
+                  <input
+                    name="rate"
+                    type="number"
+                    min="1"
+                    placeholder="미설정"
+                    defaultValue={data.prefs.rate ?? ""}
+                  />
+                </label>
+              )}
               {slot && (
                 <label className="check">
                   <input

@@ -17,6 +17,29 @@ export const labels = {
 export const statuses = { planned: "예정", used: "사용 완료", cancelled: "취소" }
 export const today = () =>
   new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(new Date())
+const serviceMonths = { 육군: 18, 해군: 20, 공군: 21 } satisfies Record<
+  (typeof branches)[number],
+  number
+>
+
+export function daysUntilDischarge(
+  branch: (typeof branches)[number] | null,
+  enlistmentDate: string | null,
+  date: string,
+) {
+  if (!branch || !enlistmentDate) return null
+
+  const discharge = new Date(enlistmentDate)
+  const entryDay = discharge.getUTCDate()
+  discharge.setUTCDate(1)
+  discharge.setUTCMonth(discharge.getUTCMonth() + serviceMonths[branch])
+  const targetMonth = discharge.getUTCMonth()
+  discharge.setUTCDate(entryDay)
+  // If the target month lacks the entry day, service ends on its last day.
+  discharge.setUTCDate(discharge.getUTCMonth() === targetMonth ? entryDay - 1 : 0)
+  return (discharge.getTime() - Date.parse(date)) / 86_400_000
+}
+
 export function slots(year: number, list: Review[]) {
   return Array.from({ length: 24 }, (_, i) => {
     const month = 12 - Math.floor(i / 2),

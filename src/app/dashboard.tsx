@@ -18,6 +18,7 @@ import {
 import { Button } from "@/components/ui/button"
 import {
   branches,
+  daysUntilDischarge,
   slots,
   totals,
   openingOf,
@@ -325,6 +326,7 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
     balance,
   )
   const year = Number(date.slice(0, 4))
+  const remainingService = daysUntilDischarge(prefs.branch, prefs.enlistmentDate, date)
   const weekday = new Intl.DateTimeFormat("ko-KR", {
     timeZone: "Asia/Seoul",
     weekday: "long",
@@ -563,9 +565,17 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
               )
             })}
           </nav>
-          <time dateTime={date}>
-            {koreanDate(date, year)} {weekday}
-          </time>
+          {tab === 0 ? (
+            remainingService !== null && (
+              <span className="discharge-countdown">
+                {remainingService < 0 ? "전역" : `전역까지 D-${remainingService}`}
+              </span>
+            )
+          ) : (
+            <time dateTime={date}>
+              {koreanDate(date, year)} {weekday}
+            </time>
+          )}
         </div>
       </header>
       <main className={tab === 0 ? "home" : tab === 2 ? "leaves" : "single"}>

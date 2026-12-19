@@ -139,6 +139,7 @@ nav button[aria-current],
   color: var(--blue);
 }
 time,
+.discharge-countdown,
 small,
 .info,
 .muted {

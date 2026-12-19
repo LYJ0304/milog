@@ -8,10 +8,10 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "generate": "drizzle-kit generate",
-    "migrate": "drizzle-kit migrate",
-    "user": "tsx scripts/user.ts",
-    "test": "vitest run"
+    "generate": "drizzle-kit generate --config=config/drizzle.config.ts",
+    "migrate": "drizzle-kit migrate --config=config/drizzle.config.ts",
+    "user": "tsx scripts/db/user.ts",
+    "test": "vitest run --config config/vitest.config.mts"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.3.5",

@@ -13,7 +13,9 @@ services:
       retries: 15
     restart: unless-stopped
   app:
-    build: .
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgres://milog:${POSTGRES_PASSWORD}@db:5432/milog}
       NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:?}

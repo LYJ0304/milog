@@ -2,10 +2,10 @@ import "dotenv/config"
 import { randomUUID } from "node:crypto"
 import { afterAll, beforeEach, expect, it } from "vitest"
 import { eq } from "drizzle-orm"
-import { read, write } from "../lib/ledger"
-import { client, db } from "../lib/db"
-import { users, settings } from "../lib/schema"
-import { totals, slots } from "../lib/model"
+import { read, write } from "@/lib/ledger"
+import { client, db } from "@/lib/db"
+import { users, settings } from "@/lib/schema"
+import { totals, slots } from "@/lib/model"
 let uid: string
 const ids: string[] = []
 beforeEach(async () => {

@@ -1,8 +1,8 @@
 import "dotenv/config"
 import { hash } from "bcryptjs"
 import { z } from "zod"
-import { db, client } from "../lib/db"
-import { users, settings } from "../lib/schema"
+import { db, client } from "@/lib/db"
+import { users, settings } from "@/lib/schema"
 async function create() {
   const username = z
     .string()

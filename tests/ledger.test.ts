@@ -393,3 +393,62 @@ it.each(["해군", "공군"])("keeps the Army annual limit separate from %s", as
   await add("annual", 2)
   expect((await balance()).annual).toBe(27)
 })
+
+it("edits, removes and adds entries in one round without changing other rounds", async () => {
+  const base = {
+    op: "entryBatch",
+    reviewId: null,
+    occurredAt: "2026-05-10",
+    included: false,
+    memo: "원래 메모",
+    expectedRate: 10,
+  }
+  const makeItem = (title: string, amount: number) => ({
+    id: randomUUID(),
+    title,
+    amount,
+    type: "earn",
+  })
+  const first = makeItem("수정 전", 8)
+  const second = makeItem("삭제 예정", 2)
+  const other = makeItem("다른 회차", 3)
+  const slot = { year: 2026, month: 5, reviewDate: null }
+  await write(uid, { ...base, items: [first, second], newReview: { ...slot, round: 1 } })
+  await write(uid, { ...base, items: [other], newReview: { ...slot, round: 2 } })
+
+  const { rounds, entries } = await read(uid)
+  const version = (id: string) => entries.find((entry) => entry.id === id)!.updatedAt.toISOString()
+  const reviewId = rounds.find((round) => round.round === 1)!.id
+  const updated = { ...first, title: "수정 후", amount: 10, version: version(first.id) }
+  const converted = { ...makeItem("전환", 1), type: "convert" }
+  const edit = {
+    ...base,
+    op: "reviewEntries",
+    reviewId,
+    occurredAt: "2026-05-11",
+    memo: "",
+    removed: [{ id: second.id, version: version(second.id) }],
+    items: [updated, converted],
+  }
+  await expect(
+    write(uid, { ...edit, removed: [{ id: other.id, version: version(other.id) }] }),
+  ).rejects.toThrow("심의 내역이 변경")
+  await expect(
+    write(uid, { ...edit, items: [...edit.items, { ...converted, id: randomUUID() }] }),
+  ).rejects.toThrow("부족")
+  expect((await read(uid)).entries).toEqual(entries)
+
+  await write(uid, edit)
+  const result = (await read(uid)).entries
+  expect(result.find((entry) => entry.id === first.id)).toMatchObject({
+    title: "수정 후",
+    points: 10,
+    occurredAt: base.occurredAt,
+    memo: base.memo,
+    reviewId,
+  })
+  expect(result.some((entry) => entry.id === second.id)).toBe(false)
+  expect(result.find((entry) => entry.id === other.id)?.points).toBe(3)
+  expect(result.find((entry) => entry.id === converted.id)).toMatchObject({ reviewId, reward: 1 })
+  await expect(write(uid, edit)).rejects.toThrow("심의 내역이 변경")
+})

@@ -14,6 +14,7 @@ import {
   LogOut,
   History,
   ChevronDown,
+  Pencil,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -180,7 +181,7 @@ function ReviewList({
   date: string
   focus?: Review
   open: (state: EditorState) => void
-  entryRow: (t: Entry) => React.ReactNode
+  entryRow: (t: Entry, readOnly?: boolean) => React.ReactNode
 }) {
   const now = Number(date.slice(0, 4))
   const [year, setYear] = useState(focus?.year ?? now)
@@ -221,19 +222,32 @@ function ReviewList({
         : items.map((t) => t.title).join(" · ") || "기록 완료"
     return (
       <div key={slot.round} className="slot">
-        <button
-          className="row"
-          aria-expanded={review ? active : undefined}
-          aria-label={roundName(slot) + " " + label}
-          onClick={() =>
-            review ? setExpanded(active ? undefined : review.id) : open({ op: "entry", slot })
-          }
-        >
-          <b>{slot.round}차</b>
-          <span className={items.length ? "" : "muted"}>{label}</span>
-          <b className="delta">{changes(items)}</b>
-          {review ? <ChevronDown size={17} className={active ? "rotate-180" : ""} /> : plus}
-        </button>
+        <div className="review-row">
+          <button
+            className="row"
+            aria-expanded={review ? active : undefined}
+            aria-label={roundName(slot) + " " + label}
+            onClick={() =>
+              review ? setExpanded(active ? undefined : review.id) : open({ op: "entry", slot })
+            }
+          >
+            <b>{slot.round}차</b>
+            <span className={items.length ? "" : "muted"}>{label}</span>
+            <b className="delta">{changes(items)}</b>
+            {review ? <ChevronDown size={17} className={active ? "rotate-180" : ""} /> : plus}
+          </button>
+          {review?.status === "done" && items.length > 0 && (
+            <button
+              type="button"
+              className="review-edit"
+              aria-label={roundName(slot) + " 내역 편집"}
+              title="내역 편집"
+              onClick={() => open({ op: "entry", review, editRound: true })}
+            >
+              <Pencil size={17} />
+            </button>
+          )}
+        </div>
         {active && (
           <div className="detail">
             <div className="between">
@@ -249,7 +263,7 @@ function ReviewList({
               </button>
             </div>
             {review.memo && <p>{review.memo}</p>}
-            {items.map(entryRow)}
+            {items.map((entry) => entryRow(entry, true))}
             {review.status === "done" && (
               <button className="link" onClick={() => open({ op: "entry", review })}>
                 {plus}내역 추가
@@ -372,13 +386,9 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
   const addEntry = () => open({ op: "entry" })
   const addLeave = () => open({ op: "leave" })
   const addInitial = () => setOpening(true)
-  function entryRow(t: Entry) {
-    return (
-      <button
-        key={t.id}
-        className="row"
-        onClick={() => (t.id === opening?.id ? addInitial() : open({ op: "entry", item: t }))}
-      >
+  function entryRow(t: Entry, readOnly = false) {
+    const content = (
+      <>
         <span>
           {t.title}
           <small>
@@ -395,6 +405,21 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
           </small>
         </span>
         <b className="delta">{changes([t])}</b>
+      </>
+    )
+    if (readOnly)
+      return (
+        <div key={t.id} className="row">
+          {content}
+        </div>
+      )
+    return (
+      <button
+        key={t.id}
+        className="row"
+        onClick={() => (t.id === opening?.id ? addInitial() : open({ op: "entry", item: t }))}
+      >
+        {content}
       </button>
     )
   }
@@ -683,7 +708,7 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
                 <section>
                   <h2>상점 및 휴가 지급 이력</h2>
                   {records.length ? (
-                    records.map(entryRow)
+                    records.map((entry) => entryRow(entry))
                   ) : (
                     <p className="empty">아직 변동 내역이 없어요.</p>
                   )}
@@ -730,7 +755,7 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
                     {plus}받은 휴가 입력
                   </button>
                 </div>
-                {grants.map(entryRow)}
+                {grants.map((entry) => entryRow(entry))}
               </section>
               {!!cancelled.length && (
                 <details>
@@ -767,7 +792,7 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
                 <small>{opening ? koreanDate(opening.occurredAt) + " 기준" : "입력하기"}</small>
                 {arrow}
               </button>
-              {initial.map(entryRow)}
+              {initial.map((entry) => entryRow(entry))}
             </section>
             <section>
               <h2>화면</h2>

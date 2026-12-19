@@ -452,3 +452,21 @@ it("edits, removes and adds entries in one round without changing other rounds",
   expect(result.find((entry) => entry.id === converted.id)).toMatchObject({ reviewId, reward: 1 })
   await expect(write(uid, edit)).rejects.toThrow("심의 내역이 변경")
 })
+
+it("updates service details without changing saved settings or ledger entries", async () => {
+  await add("earn", 5)
+  const before = await read(uid)
+  const profile = { op: "serviceProfile", branch: "해군", enlistmentDate: "2026-04-06" }
+  await write(uid, profile)
+  await expect(write(uid, { ...profile, branch: "미분류" })).rejects.toThrow()
+  await expect(write(uid, { ...profile, enlistmentDate: "2026-02-30" })).rejects.toThrow()
+
+  const after = await read(uid)
+  expect(after.prefs).toMatchObject({
+    branch: "해군",
+    enlistmentDate: "2026-04-06",
+    rate: before.prefs.rate,
+    theme: before.prefs.theme,
+  })
+  expect(after.entries).toEqual(before.entries)
+})

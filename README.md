@@ -24,3 +24,16 @@ unset PW
 [localhost:3000](http://localhost:3000)에서 `myid`로 로그인하세요. 이후에는 `docker compose up -d`만 실행하면 됩니다.
 
 군 관련 민감정보나 부대·작전 정보는 입력하지 마세요.
+
+## GHCR 이미지로 배포하기
+
+이미지가 발행된 후에는 서버에서 빌드 없이 실행할 수 있습니다. 새 서버에서는 먼저 `bash scripts/env.sh`로 환경 파일을 만드세요. `.env`에 `APP_IMAGE=ghcr.io/lyj0304/milog:TAG`를 추가하고 `TAG`를 발행된 태그로 바꾸세요. `NEXTAUTH_URL`에는 실제 HTTPS 주소를 지정하고 내장 DB를 쓰면 `DATABASE_URL`은 비워 두세요.
+
+```bash
+docker compose -f compose.prod.yaml config --quiet
+docker compose -f compose.prod.yaml pull
+docker compose -f compose.prod.yaml up -d --no-build
+docker compose -f compose.prod.yaml logs app
+```
+
+앱은 시작 시 마이그레이션을 실행합니다. 계정 생성과 백업 등 이후 명령에도 `docker compose -f compose.prod.yaml`을 사용하세요.

@@ -1,3 +1,4 @@
+export const branches = ["육군", "해군", "공군"] as const
 import type { transactions, leaves, reviews } from "./schema"
 export type Entry = typeof transactions.$inferSelect
 export type Leave = typeof leaves.$inferSelect

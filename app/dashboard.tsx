@@ -22,7 +22,7 @@ import {
   Minus,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { slots, totals, statuses, type Entry, type Leave, type Review } from "@/lib/model"
+import { branches, slots, totals, statuses, type Entry, type Leave, type Review } from "@/lib/model"
 import type { Data } from "@/lib/ledger"
 import { Editor, type EditorState } from "./editor"
 function Brand() {
@@ -34,38 +34,114 @@ function Brand() {
   )
 }
 export function Login() {
-  const [message, set] = useState("")
+  const [joining, setJoining] = useState(false)
+  const [message, setMessage] = useState("")
+  const [busy, setBusy] = useState(false)
   return (
     <main className="login">
       <section>
         <div className="scene">
           <Brand />
-          <h1>나의 복무 기록</h1>
+          <h1>{joining ? "회원가입" : "나의 복무 기록"}</h1>
         </div>
         <form
+          key={String(joining)}
           onSubmit={async (e) => {
             e.preventDefault()
+            if (busy) return
             const fields = Object.fromEntries(new FormData(e.currentTarget))
-            set("로그인 중…")
+            setBusy(true)
+            setMessage("")
+            let created = false
             try {
-              const result = await signIn("credentials", { ...fields, redirect: false })
-              if (result?.ok && !result.error) location.reload()
-              else set("아이디와 비밀번호를 확인하거나 잠시 후 다시 시도해 주세요.")
+              if (joining) {
+                const response = await fetch("/api/signup", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify(fields),
+                })
+                if (!response.ok) {
+                  setMessage((await response.json()).error)
+                  return
+                }
+                created = true
+              }
+              const result = await signIn("credentials", {
+                username: fields.username,
+                password: fields.password,
+                redirect: false,
+              })
+              if (result?.ok && !result.error) {
+                location.reload()
+                return
+              }
+              setMessage("아이디와 비밀번호를 확인하거나 잠시 후 다시 시도해 주세요.")
             } catch {
-              set("연결을 확인해 주세요.")
+              setMessage("연결을 확인해 주세요.")
+            } finally {
+              setBusy(false)
+            }
+            if (created) {
+              setJoining(false)
+              setMessage("가입이 완료됐어요. 새 계정으로 로그인해 주세요.")
             }
           }}
         >
           <label>
             아이디
-            <input autoComplete="username" name="username" required />
+            <input
+              autoComplete="username"
+              name="username"
+              required
+              maxLength={40}
+              placeholder={joining ? "영문, 숫자, _ . - 조합으로 3~40자" : undefined}
+            />
           </label>
           <label>
             비밀번호
-            <input autoComplete="current-password" name="password" type="password" required />
+            <input
+              autoComplete={joining ? "new-password" : "current-password"}
+              name="password"
+              type="password"
+              required
+              minLength={joining ? 12 : undefined}
+              placeholder={joining ? "12자 이상, 최대 72바이트" : undefined}
+            />
           </label>
+          {joining && (
+            <>
+              <fieldset>
+                <legend>군 구분</legend>
+                <div className="branch-options">
+                  {branches.map((branch) => (
+                    <label key={branch}>
+                      <input type="radio" name="branch" value={branch} required />
+                      <span>{branch}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <label>
+                입대일
+                <input type="date" name="enlistmentDate" required />
+              </label>
+            </>
+          )}
           {message && <p role="status">{message}</p>}
-          <Button className="primary">로그인</Button>
+          <Button className="primary" disabled={busy}>
+            {busy ? (joining ? "가입 중…" : "로그인 중…") : joining ? "가입하기" : "로그인"}
+          </Button>
+          <Button
+            type="button"
+            variant="link"
+            disabled={busy}
+            onClick={() => {
+              setJoining(!joining)
+              setMessage("")
+            }}
+          >
+            {joining ? "로그인으로 돌아가기" : "회원가입"}
+          </Button>
         </form>
       </section>
     </main>
@@ -453,6 +529,17 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
               </span>
               <ChevronRight />
             </button>
+            {prefs.branch && prefs.enlistmentDate && (
+              <div className="row">
+                <CalendarDays />
+                <span>
+                  복무 정보
+                  <small>
+                    {prefs.branch} · {prefs.enlistmentDate} 입대
+                  </small>
+                </span>
+              </div>
+            )}
             <button className="row" onClick={() => open({ op: "entry", type: "initial" })}>
               <Coins />
               <span>

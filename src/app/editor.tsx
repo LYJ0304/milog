@@ -19,7 +19,14 @@ import {
 } from "@/lib/model"
 import type { Data } from "@/lib/ledger"
 export type EditorState =
-  | { op: "entry"; item?: Entry; type?: Entry["type"]; review?: Review; slot?: Slot }
+  | {
+      op: "entry"
+      item?: Entry
+      type?: Entry["type"]
+      review?: Review
+      slot?: Slot
+      editRound?: boolean
+    }
   | { op: "review"; item: Review }
   | { op: "leave"; item?: Leave }
   | { op: "settings" }
@@ -30,8 +37,19 @@ const batchKinds = {
   reward: "포상휴가 지급",
 }
 
-function newRecord() {
-  return { id: crypto.randomUUID(), type: "earn" as keyof typeof batchKinds }
+type RecordDraft = {
+  id: string
+  type: keyof typeof batchKinds | "annual" | "adjust"
+  original?: Entry
+}
+
+function newRecord(): RecordDraft {
+  return { id: crypto.randomUUID(), type: "earn" }
+}
+
+function recordAmount(entry: Entry) {
+  if (entry.type === "adjust") return entry.points
+  return entry.requestedReward ?? (Math.abs(entry.points || entry.annual || entry.reward) || 1)
 }
 
 export function Editor({
@@ -58,7 +76,31 @@ export function Editor({
     entry?.type || (s.op === "entry" && s.type) || "earn",
   )
   const batch = s.op === "entry" && !entry && !s.type
-  const [records, setRecords] = useState(() => (batch ? [newRecord()] : []))
+  const editingRound = s.op === "entry" && s.editRound && s.review
+  const [originalRecords] = useState(() =>
+    editingRound
+      ? data.entries
+          .filter(
+            (entry) =>
+              entry.reviewId === editingRound.id &&
+              !entry.leaveId &&
+              entry.initialUsed === null &&
+              (entry.type in batchKinds || entry.type === "annual" || entry.type === "adjust"),
+          )
+          .reverse()
+      : [],
+  )
+  const [records, setRecords] = useState<RecordDraft[]>(() =>
+    editingRound
+      ? originalRecords.map((entry) => ({
+          id: entry.id,
+          type: entry.type as RecordDraft["type"],
+          original: entry,
+        }))
+      : batch
+        ? [newRecord()]
+        : [],
+  )
   const [start, setStart] = useState(leave?.startDate || date)
   const [end, setEnd] = useState(leave?.endDate || date)
   const [days, setDays] = useState(String(leave?.days ?? 1))
@@ -104,6 +146,27 @@ export function Editor({
     setBusy(true)
     const values = Object.fromEntries(form)
     const reviewDate = values.reviewDate || null
+    const batchItems = records.flatMap((record) => {
+      const title = String(values[`${record.id}-title`] ?? "").trim()
+      const amount = Number(values[`${record.id}-amount`] ?? 1)
+      const original = record.original
+      if (
+        original &&
+        record.type === original.type &&
+        title === original.title &&
+        (record.type === "convert" || amount === recordAmount(original))
+      )
+        return []
+      return [
+        {
+          id: record.id,
+          type: record.type,
+          title,
+          amount,
+          version: original?.updatedAt.toISOString(),
+        },
+      ]
+    })
     const raw =
       s.op === "settings"
         ? { op: s.op, rate: values.rate || null }
@@ -111,18 +174,17 @@ export function Editor({
           ? { op: "review", ...slot, id, status, reviewDate, memo: values.memo }
           : batch
             ? {
-                op: "entryBatch",
+                op: editingRound ? "reviewEntries" : "entryBatch",
                 reviewId: values.reviewId || null,
                 newReview: slot ? { ...slot, reviewDate } : undefined,
                 occurredAt: slot ? reviewDate || date : values.occurredAt,
                 included,
                 memo: values.memo,
                 expectedRate: rate,
-                items: records.map((record) => ({
-                  ...record,
-                  title: values[`${record.id}-title`] || "",
-                  amount: values[`${record.id}-amount`] || 1,
-                })),
+                items: batchItems,
+                removed: originalRecords
+                  .filter((original) => !records.some(({ id }) => id === original.id))
+                  .map(({ id, updatedAt }) => ({ id, version: updatedAt.toISOString() })),
               }
             : {
                 ...values,
@@ -169,17 +231,19 @@ export function Editor({
         <Dialog.Content className={"sheet " + data.prefs.theme} aria-describedby={undefined}>
           <div className="flex items-center justify-between">
             <Dialog.Title>
-              {review
-                ? roundName(review) + " 심의"
-                : s.op === "settings"
-                  ? "전환 기준"
-                  : s.op === "leave"
-                    ? item
-                      ? "휴가 일정 수정"
-                      : "휴가 일정 등록"
-                    : item
-                      ? "기록 수정"
-                      : "기록 추가"}
+              {editingRound
+                ? "심의 내역 편집"
+                : review
+                  ? roundName(review) + " 심의"
+                  : s.op === "settings"
+                    ? "전환 기준"
+                    : s.op === "leave"
+                      ? item
+                        ? "휴가 일정 수정"
+                        : "휴가 일정 등록"
+                      : item
+                        ? "기록 수정"
+                        : "기록 추가"}
             </Dialog.Title>
             <Dialog.Close aria-label="닫기">
               <X />
@@ -349,7 +413,7 @@ export function Editor({
                           aria-label="기록 유형"
                           value={record.type}
                           onChange={(e) => {
-                            const type = e.target.value as keyof typeof batchKinds
+                            const type = e.target.value as RecordDraft["type"]
                             setRecords((items) =>
                               items.map((item) =>
                                 item.id === record.id ? { ...item, type } : item,
@@ -362,8 +426,14 @@ export function Editor({
                               {label}
                             </option>
                           ))}
+                          {(record.original?.type === "annual" ||
+                            record.original?.type === "adjust") && (
+                            <option value={record.original.type}>
+                              {labels[record.original.type]}
+                            </option>
+                          )}
                         </select>
-                        {records.length > 1 && (
+                        {(editingRound || records.length > 1) && (
                           <button
                             type="button"
                             aria-label={`${index + 1}번째 내역 삭제`}
@@ -377,27 +447,39 @@ export function Editor({
                       </div>
                       <label>
                         사유
-                        <input name={`${record.id}-title`} maxLength={100} />
+                        <input
+                          name={`${record.id}-title`}
+                          maxLength={100}
+                          defaultValue={record.original?.title}
+                        />
                       </label>
                       {record.type === "convert" ? (
                         <small>
-                          {included
+                          {(record.original?.included ?? included)
                             ? "초기 기록에 반영되어 상점을 차감하지 않아요."
-                            : rate
-                              ? `상점 ${rate}점 → 포상휴가 1일`
-                              : "설정에서 전환 기준을 입력하세요."}
+                            : record.original?.type === "convert"
+                              ? `상점 ${record.original.rate}점 → 포상휴가 1일`
+                              : rate
+                                ? `상점 ${rate}점 → 포상휴가 1일`
+                                : "설정에서 전환 기준을 입력하세요."}
                         </small>
                       ) : (
                         <label>
-                          {record.type === "reward" ? "휴가 일수" : "점수"}
+                          {record.type === "reward" || record.type === "annual"
+                            ? "휴가 일수"
+                            : "점수"}
                           <input
                             key={record.type}
                             name={`${record.id}-amount`}
                             type="number"
-                            min={1}
+                            min={record.type === "adjust" ? -1000000 : 1}
                             max={1000000}
                             required
-                            defaultValue={1}
+                            defaultValue={
+                              record.original?.type === record.type
+                                ? recordAmount(record.original)
+                                : 1
+                            }
                           />
                         </label>
                       )}
@@ -406,7 +488,7 @@ export function Editor({
                   <Button
                     type="button"
                     variant="outline"
-                    disabled={busy || records.length >= 50}
+                    disabled={busy || records.length >= Math.max(50, originalRecords.length)}
                     onClick={() => setRecords((items) => [...items, newRecord()])}
                   >
                     + 추가
@@ -424,7 +506,7 @@ export function Editor({
                   ) : (
                     <>
                       <label>
-                        발생일
+                        {editingRound ? "새 내역 발생일" : "발생일"}
                         <DateField
                           required
                           name="occurredAt"
@@ -435,7 +517,7 @@ export function Editor({
                     </>
                   )}
                   <label>
-                    메모 (선택)
+                    {editingRound ? "새 내역 메모 (선택)" : "메모 (선택)"}
                     <input
                       name="memo"
                       defaultValue={entry?.memo}
@@ -515,7 +597,7 @@ export function Editor({
                       checked={included}
                       onChange={(e) => setOverride(e.target.checked)}
                     />
-                    초기 기록에 이미 반영됨
+                    {editingRound ? "새 내역은 초기 기록에 이미 반영됨" : "초기 기록에 이미 반영됨"}
                   </label>
                   {included && (
                     <small>내역만 저장하고 잔액과 누적 일수에는 다시 더하지 않아요.</small>
@@ -564,17 +646,22 @@ export function Editor({
                     (!noEntry &&
                       batch &&
                       !rate &&
-                      records.some((record) => record.type === "convert"))
+                      records.some(
+                        (record) =>
+                          record.type === "convert" && record.original?.type !== "convert",
+                      ))
                   }
                   className="primary flex-1"
                 >
                   {busy
                     ? "저장 중…"
-                    : batch && !noEntry
-                      ? `${records.length}건 저장`
-                      : !noEntry && s.op === "entry" && kind === "convert" && !entry
-                        ? "전환하기"
-                        : "저장하기"}
+                    : editingRound
+                      ? "변경 저장"
+                      : batch && !noEntry
+                        ? `${records.length}건 저장`
+                        : !noEntry && s.op === "entry" && kind === "convert" && !entry
+                          ? "전환하기"
+                          : "저장하기"}
                 </Button>
               </div>
             </div>

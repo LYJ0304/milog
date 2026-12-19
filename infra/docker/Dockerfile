@@ -10,7 +10,7 @@ RUN --mount=type=bind,target=/src --mount=type=secret,id=ca \
     mv .next/standalone /release; \
     cp -R .next/static /release/.next/static; \
     cp -R public drizzle /release/; \
-    pnpm exec esbuild scripts/user.ts scripts/migrate.ts --bundle --platform=node --outdir=/release/cli; \
+    pnpm exec esbuild scripts/db/user.ts scripts/db/migrate.ts --bundle --platform=node --outdir=/release/cli; \
     cd /; rm -rf /build /tmp/pnpm-store
 
 FROM node:24-bookworm-slim

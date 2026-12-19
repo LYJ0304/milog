@@ -3,10 +3,10 @@ import { randomUUID } from "node:crypto"
 import { compare } from "bcryptjs"
 import { eq } from "drizzle-orm"
 import { afterAll, expect, it } from "vitest"
-import { client, db } from "../lib/db"
-import { read } from "../lib/ledger"
-import { register } from "../lib/register"
-import { users } from "../lib/schema"
+import { client, db } from "@/lib/db"
+import { read } from "@/lib/ledger"
+import { register } from "@/lib/register"
+import { users } from "@/lib/schema"
 
 const input = {
   username: randomUUID(),

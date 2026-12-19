@@ -7,7 +7,7 @@ export APP_PORT=38173 NEXTAUTH_URL=http://localhost:38173
 export DATABASE_URL=""
 
 smoke_compose() {
-  docker compose -p "$smoke_project" --env-file /dev/null -f compose.prod.yaml "$@"
+  docker compose -p "$smoke_project" --env-file /dev/null -f infra/docker/compose.prod.yaml "$@"
 }
 
 export POSTGRES_PASSWORD NEXTAUTH_SECRET

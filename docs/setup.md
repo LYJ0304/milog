@@ -1,13 +1,19 @@
 # milog 개발 및 배포
 
+## 디렉터리와 Compose 실행
+
+앱 코드는 `src/`, Drizzle과 Vitest 설정은 `config/`, Docker 파일은 `infra/docker/`에 있습니다. `scripts/`에는 환경 설정(setup), DB 도구(db), 배포 검사(deploy)가 있습니다.
+
+저장소 루트에서 `./scripts/compose.sh` 뒤에 직접 빌드는 `local`, 개발 DB는 `dev`, GHCR 이미지는 `prod`를 지정합니다. 스크립트는 루트를 프로젝트 디렉터리로 유지해 기존 `.env`와 볼륨을 사용합니다. 기존에 프로젝트 이름을 지정했다면 같은 `COMPOSE_PROJECT_NAME`을 유지하세요. 기존 서버에서 루트에 복사한 `compose.prod.yaml`만 사용한다면 기존 명령을 계속 사용할 수 있습니다.
+
 ## 로컬 개발
 
 Node.js 24, pnpm 11.25.0, Bash, OpenSSL, Docker Compose v2를 사용합니다. 아래 명령은 저장소 루트에서 실행합니다. pnpm이 없다면 `npm install -g pnpm@11.25.0`으로 설치합니다.
 
 ```bash
-bash scripts/env.sh local
+bash scripts/setup/env.sh local
 pnpm install --frozen-lockfile
-docker compose -f compose.yaml -f compose.dev.yaml up -d --wait db
+./scripts/compose.sh dev up -d --wait db
 pnpm run migrate
 read -rs -p '새 비밀번호: ' PW
 printf '%s' "$PW" | pnpm run user myid
@@ -20,7 +26,7 @@ http://localhost:3000 에서 로그인하세요. 아이디는 영문, 숫자, �
 ## 개발과 테스트
 
 ```bash
-pnpm run generate     # lib/schema.ts 변경 후 생성된 SQL 검토
+pnpm run generate     # src/lib/schema.ts 변경 후 생성된 SQL 검토
 pnpm run migrate
 pnpm test
 pnpm lint
@@ -40,7 +46,7 @@ unset PW
 
 ## 환경변수
 
-`scripts/env.sh`는 최초 1회만 실행합니다. 기존 환경은 [환경변수 예시](../.env.example)를 참고해 직접 수정하세요. .env는 Git, 이미지, 공유 파일에서 제외합니다.
+`scripts/setup/env.sh`는 최초 1회만 실행합니다. 기존 환경은 [환경변수 예시](../.env.example)를 참고해 직접 수정하세요. .env는 Git, 이미지, 공유 파일에서 제외합니다.
 
 | 이름 | 값 |
 | --- | --- |
@@ -51,7 +57,7 @@ unset PW
 | APP_IMAGE | compose.prod.yaml 전용 필수 값. 발행된 이미지 주소와 태그 또는 다이제스트를 지정합니다. |
 | APP_PORT | Compose 앱이 호스트 루프백에 바인딩할 포트. 기본값 3000 |
 
-직접 호스팅한 외부 PostgreSQL은 DATABASE_URL만 교체합니다. URL 예약 문자를 인코딩하고 컨테이너에서 접근 가능한 호스트와 인증서 검증이 가능한 TLS 연결을 사용하세요. DB 계정에는 대상 DB와 마이그레이션 스키마 생성 권한이 필요합니다. 내장 DB를 시작하지 않으려면 `docker compose up -d --build --no-deps app`을 실행합니다. Compose 설정 해석을 위해 POSTGRES_PASSWORD 값은 유지합니다.
+직접 호스팅한 외부 PostgreSQL은 DATABASE_URL만 교체합니다. URL 예약 문자를 인코딩하고 컨테이너에서 접근 가능한 호스트와 인증서 검증이 가능한 TLS 연결을 사용하세요. DB 계정에는 대상 DB와 마이그레이션 스키마 생성 권한이 필요합니다. 내장 DB를 시작하지 않으려면 `./scripts/compose.sh local up -d --build --no-deps app`을 실행합니다. Compose 설정 해석을 위해 POSTGRES_PASSWORD 값은 유지합니다.
 
 ## 단일 서버 배포
 
@@ -60,17 +66,17 @@ unset PW
 새 서버에서 다음을 실행합니다. 개발용 .env를 재사용한다면 local용 DATABASE_URL 줄을 삭제하고 compose.dev.yaml로 실행했던 db를 기본 설정으로 재생성하세요. 볼륨 이름이 달라지지 않도록 프로젝트 이름을 유지합니다.
 
 ```bash
-bash scripts/env.sh
+bash scripts/setup/env.sh
 # 공개 배포 시 .env의 NEXTAUTH_URL을 실제 https 주소로 변경
-docker compose up -d --build
-docker compose logs -f app
+./scripts/compose.sh local up -d --build
+./scripts/compose.sh local logs -f app
 # Ready 확인 후 Ctrl+C로 로그 보기 종료
 read -rs -p '새 비밀번호: ' PW
-printf '%s' "$PW" | docker compose exec -T app node cli/user.js myid
+printf '%s' "$PW" | ./scripts/compose.sh local exec -T app node cli/user.js myid
 unset PW
 ```
 
-앱은 시작할 때 Drizzle 마이그레이션을 적용합니다. 수동 실행은 `docker compose exec app node cli/migrate.js`입니다. 새 버전은 백업 후 `docker compose up -d --build`로 반영하세요. ARM64 서버에서는 다중 아키텍처 기반 이미지와 해당 서버용 의존성으로 네이티브 빌드합니다. 별도 신뢰 CA가 필요한 환경에서는 `docker build --secret id=ca,src=/path/to/ca.crt -t milog-app .` 후 프로젝트 이름 milog로 `docker compose up -d --no-build`를 사용합니다.
+앱은 시작할 때 Drizzle 마이그레이션을 적용합니다. 수동 실행은 `./scripts/compose.sh local exec app node cli/migrate.js`입니다. 새 버전은 백업 후 `./scripts/compose.sh local up -d --build`로 반영하세요. ARM64 서버에서는 다중 아키텍처 기반 이미지와 해당 서버용 의존성으로 네이티브 빌드합니다. 별도 신뢰 CA가 필요한 환경에서는 `docker build -f infra/docker/Dockerfile --secret id=ca,src=/path/to/ca.crt -t milog-app .` 후 프로젝트 이름 milog로 `./scripts/compose.sh local up -d --no-build`를 사용합니다.
 
 ### HTTPS
 
@@ -86,13 +92,15 @@ NEXTAUTH_URL도 동일한 HTTPS 원점으로 설정하고 앱을 재생성하세
 
 ### PostgreSQL 백업 및 복원
 
+GHCR 배포에서는 아래 명령의 `local`을 `prod`로 바꾸세요.
+
 ```bash
 umask 077
-docker compose exec -T db pg_dump -U milog -d milog -Fc > milog.dump
-docker compose exec -T db pg_restore -l < milog.dump
+./scripts/compose.sh local exec -T db pg_dump -U milog -d milog -Fc > milog.dump
+./scripts/compose.sh local exec -T db pg_restore -l < milog.dump
 # 기존 DB를 유지하고 새 DB에 복원
-docker compose exec -T db createdb -U milog milog_restore
-docker compose exec -T db pg_restore -U milog -d milog_restore --no-owner --exit-on-error < milog.dump
+./scripts/compose.sh local exec -T db createdb -U milog milog_restore
+./scripts/compose.sh local exec -T db pg_restore -U milog -d milog_restore --no-owner --exit-on-error < milog.dump
 ```
 
 복원본을 확인하려면 DATABASE_URL 마지막 DB 이름을 milog_restore로 바꾸고 앱을 재생성합니다. 덤프에는 암호 해시와 개인 기록이 있으므로 암호화해 별도 보관하세요. 설정의 JSON 내보내기는 사용자 기록 확인용입니다. 볼륨을 삭제하는 `down -v`는 피하세요.

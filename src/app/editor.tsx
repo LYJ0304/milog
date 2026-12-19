@@ -42,8 +42,14 @@ export function Editor({
   const item = "item" in s ? s.item : undefined
   const slot = s.op === "entry" ? s.slot : undefined
   const context = slot ?? (s.op === "entry" ? s.review : review)
+  const primaryKinds = [
+    ["earn", "상점"],
+    ["deduct", "벌점"],
+    ["reward", "포상휴가"],
+  ] as const
   const [id] = useState(() => item?.id ?? crypto.randomUUID())
   const [kind, setKind] = useState<string>(entry?.type || (s.op === "entry" && s.type) || "earn")
+  const otherKind = !primaryKinds.some(([value]) => value === kind)
   const [start, setStart] = useState(leave?.startDate || date)
   const [end, setEnd] = useState(leave?.endDate || date)
   const [days, setDays] = useState(String(leave?.days ?? 1))
@@ -138,8 +144,8 @@ export function Editor({
         <Dialog.Content className={"sheet " + data.prefs.theme} aria-describedby={undefined}>
           <div className="flex items-center justify-between">
             <Dialog.Title>
-              {context
-                ? roundName(context) + " 심의"
+              {review
+                ? roundName(review) + " 심의"
                 : s.op === "settings"
                   ? "전환 기준"
                   : s.op === "leave"
@@ -173,6 +179,29 @@ export function Editor({
                   />
                 </label>
               )}
+              {s.op === "entry" &&
+                (context ? (
+                  <>
+                    <p className="muted">
+                      {context.year}년 {roundName(context)} 상벌심의
+                    </p>
+                    {s.review && <input type="hidden" name="reviewId" value={s.review.id} />}
+                  </>
+                ) : (
+                  <label>
+                    연결할 상벌심의
+                    <select name="reviewId" defaultValue={entry?.reviewId ?? ""}>
+                      <option value="">연결 안 함</option>
+                      {data.rounds
+                        .filter((r) => r.status === "done")
+                        .map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.year}년 {roundName(r)}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                ))}
               {slot && (
                 <label className="check">
                   <input
@@ -205,34 +234,40 @@ export function Editor({
               {s.op === "entry" && !noEntry && (
                 <>
                   <div className="choices" role="group" aria-label="기록 유형">
-                    {["earn", "deduct", "reward"].map((k, i) => (
+                    {primaryKinds.map(([value, label]) => (
                       <button
                         type="button"
-                        key={k}
-                        aria-pressed={kind === k}
-                        onClick={() => setKind(k)}
+                        key={value}
+                        aria-pressed={kind === value}
+                        onClick={() => setKind(value)}
                       >
-                        {["상점", "벌점", "포상휴가"][i]}
+                        {label}
                       </button>
                     ))}
-                    <select
-                      aria-label="기타 기록 유형"
-                      value={["earn", "deduct", "reward"].includes(kind) ? "" : kind}
-                      onChange={(e) => setKind(e.target.value)}
+                    <button
+                      type="button"
+                      aria-pressed={otherKind}
+                      onClick={() => {
+                        if (!otherKind) setKind("annual")
+                      }}
                     >
-                      <option disabled value="">
-                        기타
-                      </option>
-                      <option value="annual">연가 지급</option>
-                      <option value="adjust">상점 조정</option>
-                      <option value="convert" disabled={!rate}>
-                        휴가 전환
-                      </option>
-                      {entry?.type === "initial" && <option value="initial">초기 보유량</option>}
-                    </select>
-                    <input type="hidden" name="type" value={kind} />
+                      기타
+                    </button>
                   </div>
-                  <strong className="kind">{labels[kind as Entry["type"]]}</strong>
+                  {otherKind && (
+                    <label>
+                      기타 기록 유형
+                      <select value={kind} onChange={(e) => setKind(e.target.value)}>
+                        <option value="annual">연가 지급</option>
+                        <option value="adjust">상점 조정</option>
+                        <option value="convert" disabled={!rate}>
+                          휴가 전환
+                        </option>
+                        {entry?.type === "initial" && <option value="initial">초기 보유량</option>}
+                      </select>
+                    </label>
+                  )}
+                  <input type="hidden" name="type" value={kind} />
                   {kind === "initial" ? (
                     <div className="flex gap-2">
                       {(["points", "annual", "reward"] as const).map((k, i) => (
@@ -313,22 +348,6 @@ export function Editor({
                           value={occurred ?? date}
                           onChange={setOccurred}
                         />
-                      </label>
-                      <label>
-                        연결할 상벌심의
-                        <select
-                          name="reviewId"
-                          defaultValue={entry?.reviewId || s.review?.id || ""}
-                        >
-                          <option value="">연결 안 함</option>
-                          {data.rounds
-                            .filter((r) => r.status === "done")
-                            .map((r) => (
-                              <option key={r.id} value={r.id}>
-                                {r.year}년 {roundName(r)}
-                              </option>
-                            ))}
-                        </select>
                       </label>
                     </>
                   )}

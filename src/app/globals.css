@@ -804,9 +804,10 @@ input[type="date"] {
   font-weight: 680;
 }
 
-.theme-track {
+.theme-control .theme-track {
   display: inline-flex;
-  flex: 0 0 40px;
+  flex: none;
+  width: 40px;
   height: 24px;
   padding: 3px;
   border-radius: 999px;

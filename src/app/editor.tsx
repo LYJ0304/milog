@@ -1,4 +1,5 @@
 "use client"
+import { ConversionFields } from "./conversion-fields"
 import { DateField } from "./date-field"
 import * as Dialog from "@radix-ui/react-dialog"
 import { X, Trash2 } from "lucide-react"
@@ -51,6 +52,7 @@ function newRecord(): RecordDraft {
 }
 
 function recordAmount(entry: Entry) {
+  if (entry.type === "convert") return entry.reward
   if (entry.type === "adjust") return entry.points
   return entry.requestedReward ?? (Math.abs(entry.points || entry.annual || entry.reward) || 1)
 }
@@ -142,16 +144,48 @@ export function Editor({
       : roundMonth && roundMonth < opening.occurredAt.slice(0, 7))
   const included = !!eligible && (override ?? !!historical)
   const balance = totals(data.entries.filter((t) => t.id !== entry?.id))
-  const { missing } = rewardStatus(data.prefs.branch, rate, balance)
+  const { convertible } = rewardStatus(data.prefs.branch, rate, balance)
+  const [conversionDays, setConversionDays] = useState(
+    String(entry?.type === "convert" ? entry.reward : 1),
+  )
+  const [draftAmounts, setDraftAmounts] = useState<Record<string, string>>({})
+  const updateAmount = (id: string, amount: string) =>
+    setDraftAmounts((amounts) => ({ ...amounts, [id]: amount }))
+  const readAmount = (record: RecordDraft) =>
+    draftAmounts[record.id] ??
+    String(record.original?.type === record.type ? recordAmount(record.original) : 1)
+  const retainedDays = entry?.type === "convert" && !entry.included ? entry.reward : 0
+  const conversionLimit = Math.max(convertible, retainedDays)
   const disabled =
     !batch &&
     !noEntry &&
     s.op === "entry" &&
     kind === "convert" &&
-    (!rate ||
-      (!included &&
-        (entry?.type !== "convert" || entry.included) &&
-        (missing === 0 || balance.points < rate)))
+    (!rate || (!included && Number(conversionDays) > conversionLimit))
+  // The server applies deletes first, then each changed row in its displayed order.
+  let draftPoints =
+    balance.points -
+    originalRecords
+      .filter((original) => !original.included && !records.some(({ id }) => id === original.id))
+      .reduce((points, original) => points + original.points, 0)
+  const conversionPreviews = []
+  for (const record of records) {
+    const amount = readAmount(record)
+    const originalPoints = record.original && !record.original.included ? record.original.points : 0
+    const before = draftPoints - originalPoints
+    const alreadyIncluded = record.original?.included ?? included
+    const conversionRate = record.original?.type === "convert" ? record.original.rate : rate
+    const pointsDelta =
+      record.type === "convert"
+        ? -Number(amount) * (conversionRate ?? 0)
+        : record.type === "deduct"
+          ? -Number(amount)
+          : record.type === "earn" || record.type === "adjust"
+            ? Number(amount)
+            : 0
+    draftPoints = before + (alreadyIncluded ? 0 : pointsDelta)
+    conversionPreviews.push({ record, amount, before, conversionRate, alreadyIncluded })
+  }
   async function submit(form: FormData, remove = false) {
     if (busy) return
     setBusy(true)
@@ -177,7 +211,7 @@ export function Editor({
         original &&
         record.type === original.type &&
         title === original.title &&
-        (record.type === "convert" || amount === recordAmount(original))
+        amount === recordAmount(original)
       )
         return []
       return [
@@ -424,17 +458,15 @@ export function Editor({
                       ))}
                     </div>
                   ) : kind === "convert" ? (
-                    <p>
-                      {included
-                        ? "초기 기록에 포함되어 상점을 차감하지 않아요."
-                        : disabled && missing === 0
-                          ? "육군 포상휴가 16일을 모두 획득했어요."
-                          : rate
-                            ? rate +
-                              "점 차감 → 포상휴가 1일 추가" +
-                              (disabled ? " · 상점 부족" : "")
-                            : "설정에서 전환 기준을 입력하세요."}
-                    </p>
+                    <ConversionFields
+                      name="amount"
+                      days={conversionDays}
+                      setDays={setConversionDays}
+                      points={balance.points}
+                      rate={rate}
+                      included={included}
+                      limit={included ? undefined : conversionLimit}
+                    />
                   ) : (
                     <label>
                       {kind === "annual" || kind === "reward"
@@ -473,86 +505,91 @@ export function Editor({
               )}
               {batch && !noEntry && (
                 <div className="record-list">
-                  {records.map((record, index) => (
-                    <fieldset key={record.id} className="record-item" disabled={busy}>
-                      <legend className="sr-only">{index + 1}번째 내역</legend>
-                      <div className="flex items-center gap-2">
-                        <select
-                          aria-label="기록 유형"
-                          value={record.type}
-                          onChange={(e) => {
-                            const type = e.target.value as RecordDraft["type"]
-                            setRecords((items) =>
-                              items.map((item) =>
-                                item.id === record.id ? { ...item, type } : item,
-                              ),
-                            )
-                          }}
-                        >
-                          {Object.entries(batchKinds).map(([value, label]) => (
-                            <option key={value} value={value}>
-                              {label}
-                            </option>
-                          ))}
-                          {(record.original?.type === "annual" ||
-                            record.original?.type === "adjust") && (
-                            <option value={record.original.type}>
-                              {labels[record.original.type]}
-                            </option>
+                  {conversionPreviews.map(
+                    ({ record, amount, before, conversionRate, alreadyIncluded }, index) => {
+                      return (
+                        <fieldset key={record.id} className="record-item" disabled={busy}>
+                          <legend className="sr-only">{index + 1}번째 내역</legend>
+                          <div className="flex items-center gap-2">
+                            <select
+                              aria-label="기록 유형"
+                              value={record.type}
+                              onChange={(e) => {
+                                const type = e.target.value as RecordDraft["type"]
+                                const nextAmount =
+                                  record.original?.type === type ? recordAmount(record.original) : 1
+                                updateAmount(record.id, String(nextAmount))
+                                setRecords((items) =>
+                                  items.map((item) =>
+                                    item.id === record.id ? { ...item, type } : item,
+                                  ),
+                                )
+                              }}
+                            >
+                              {Object.entries(batchKinds).map(([value, label]) => (
+                                <option key={value} value={value}>
+                                  {label}
+                                </option>
+                              ))}
+                              {(record.original?.type === "annual" ||
+                                record.original?.type === "adjust") && (
+                                <option value={record.original.type}>
+                                  {labels[record.original.type]}
+                                </option>
+                              )}
+                            </select>
+                            {(editingRound || records.length > 1) && (
+                              <button
+                                type="button"
+                                aria-label={`${index + 1}번째 내역 삭제`}
+                                onClick={() =>
+                                  setRecords((items) =>
+                                    items.filter((item) => item.id !== record.id),
+                                  )
+                                }
+                              >
+                                <Trash2 size={18} />
+                              </button>
+                            )}
+                          </div>
+                          <label>
+                            사유
+                            <input
+                              name={`${record.id}-title`}
+                              maxLength={100}
+                              defaultValue={record.original?.title}
+                            />
+                          </label>
+                          {record.type === "convert" ? (
+                            <ConversionFields
+                              name={`${record.id}-amount`}
+                              days={amount}
+                              setDays={(value) => updateAmount(record.id, value)}
+                              points={before}
+                              rate={conversionRate}
+                              included={alreadyIncluded}
+                            />
+                          ) : (
+                            <label>
+                              {record.type === "reward" || record.type === "annual"
+                                ? "휴가 일수"
+                                : "점수"}
+                              <input
+                                key={record.type}
+                                name={`${record.id}-amount`}
+                                type="number"
+                                min={record.type === "adjust" ? -1000000 : 1}
+                                max={1000000}
+                                required
+                                value={amount}
+                                onChange={(e) => updateAmount(record.id, e.target.value)}
+                              />
+                            </label>
                           )}
-                        </select>
-                        {(editingRound || records.length > 1) && (
-                          <button
-                            type="button"
-                            aria-label={`${index + 1}번째 내역 삭제`}
-                            onClick={() =>
-                              setRecords((items) => items.filter((item) => item.id !== record.id))
-                            }
-                          >
-                            <Trash2 size={18} />
-                          </button>
-                        )}
-                      </div>
-                      <label>
-                        사유
-                        <input
-                          name={`${record.id}-title`}
-                          maxLength={100}
-                          defaultValue={record.original?.title}
-                        />
-                      </label>
-                      {record.type === "convert" ? (
-                        <small>
-                          {(record.original?.included ?? included)
-                            ? "초기 기록에 반영되어 상점을 차감하지 않아요."
-                            : record.original?.type === "convert"
-                              ? `상점 ${record.original.rate}점 → 포상휴가 1일`
-                              : rate
-                                ? `상점 ${rate}점 → 포상휴가 1일`
-                                : "설정에서 전환 기준을 입력하세요."}
-                        </small>
-                      ) : (
-                        <label>
-                          {record.type === "reward" || record.type === "annual"
-                            ? "휴가 일수"
-                            : "점수"}
-                          <input
-                            key={record.type}
-                            name={`${record.id}-amount`}
-                            type="number"
-                            min={record.type === "adjust" ? -1000000 : 1}
-                            max={1000000}
-                            required
-                            defaultValue={
-                              record.original?.type === record.type
-                                ? recordAmount(record.original)
-                                : 1
-                            }
-                          />
-                        </label>
-                      )}
-                    </fieldset>
-                  ))}
+                        </fieldset>
+                      )
+                    },
+                  )}
                   <Button
                     type="button"
                     variant="outline"

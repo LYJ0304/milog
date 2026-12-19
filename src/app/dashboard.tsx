@@ -147,17 +147,19 @@ export function Login() {
           <Button className="primary" disabled={busy}>
             {busy ? (joining ? "가입 중…" : "로그인 중…") : joining ? "가입하기" : "로그인"}
           </Button>
-          <Button
-            type="button"
-            variant="link"
-            disabled={busy}
-            onClick={() => {
-              setJoining(!joining)
-              setMessage("")
-            }}
-          >
-            {joining ? "로그인으로 돌아가기" : "회원가입"}
-          </Button>
+          <p className="login-switch">
+            {!joining && <span>처음이세요?</span>}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setJoining(!joining)
+                setMessage("")
+              }}
+            >
+              {joining ? "로그인으로 돌아가기" : "회원가입"}
+            </button>
+          </p>
         </form>
       </section>
     </main>

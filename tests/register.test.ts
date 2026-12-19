@@ -38,6 +38,10 @@ it("creates one account with service details even on concurrent signup", async (
   const [user] = await db.select().from(users).where(eq(users.username, input.username))
   expect(await compare(input.password, user.passwordHash)).toBe(true)
   const data = await read(user.id)
-  expect(data.prefs).toMatchObject({ branch: input.branch, enlistmentDate: input.enlistmentDate })
+  expect(data.prefs).toMatchObject({
+    rate: 10,
+    branch: input.branch,
+    enlistmentDate: input.enlistmentDate,
+  })
   expect(data.entries).toEqual([])
 })

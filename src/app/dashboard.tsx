@@ -464,13 +464,12 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
       <div className="between info">
         {rate ? (
           <span>
-            {points >= rate ? (
-              "포상휴가 1일 전환 가능"
-            ) : (
-              <>
-                포상휴가 1일까지 <b className="blue">{rate - points}점</b>
-              </>
-            )}
+            {rate}점당 1일 ·{" "}
+            <b className="blue">
+              {points >= rate
+                ? Math.floor(points / rate) + "일 전환 가능"
+                : rate - points + "점 더 필요"}
+            </b>
           </span>
         ) : (
           <button className="link" onClick={() => open({ op: "settings", field: "rate" })}>

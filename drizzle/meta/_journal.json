@@ -15,6 +15,13 @@
       "when": 1797661825650,
       "tag": "0001_signup",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797670632874,
+      "tag": "0002_default_reward_rate",
+      "breakpoints": true
     }
   ]
 }

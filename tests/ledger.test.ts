@@ -12,7 +12,7 @@ beforeEach(async () => {
   uid = randomUUID()
   ids.push(uid)
   await db.insert(users).values({ id: uid, username: uid, passwordHash: "disabled" })
-  await db.insert(settings).values({ userId: uid, rate: 10 })
+  await db.insert(settings).values({ userId: uid })
 })
 afterAll(async () => {
   for (const id of ids) await db.delete(users).where(eq(users.id, id))
@@ -153,4 +153,15 @@ it("changes theme and rate independently", async () => {
   expect((await read(uid)).prefs.rate).toBe(10)
   await write(uid, { op: "settings", rate: null })
   expect((await read(uid)).prefs).toMatchObject({ rate: null, theme: "dark" })
+})
+
+it("defaults to 10 points per day and only converts on request", async () => {
+  expect((await read(uid)).prefs.rate).toBe(10)
+  await add("earn", 9)
+  await expect(add("convert")).rejects.toThrow("부족")
+  await add("earn", 1)
+  expect(await balance()).toMatchObject({ points: 10, reward: 0 })
+  await add("convert")
+  expect(await balance()).toMatchObject({ points: 0, reward: 1 })
+  await expect(add("convert")).rejects.toThrow("부족")
 })

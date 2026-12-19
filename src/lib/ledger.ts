@@ -77,6 +77,27 @@ const command = z.discriminatedUnion("op", [
     expectedRate: number.nullable().optional(),
   }),
 ])
+const entryBatch = z.object({
+  op: z.literal("entryBatch"),
+  reviewId: id.nullable(),
+  newReview: z.object(slot).optional(),
+  occurredAt: z.iso.date(),
+  included: z.boolean(),
+  memo,
+  expectedRate: number.nullable(),
+  items: z
+    .array(
+      z.object({
+        id,
+        title: z.string().trim().max(100),
+        type: z.enum(["earn", "deduct", "reward", "convert"]),
+        amount: number.min(1),
+      }),
+    )
+    .min(1)
+    .max(50),
+})
+const mutation = z.union([command, entryBatch])
 export class Rule extends Error {}
 function assert(condition: unknown, message = "기록을 찾을 수 없습니다."): asserts condition {
   if (!condition) throw new Rule(message)
@@ -108,17 +129,14 @@ export async function read(userId: string) {
 }
 export type Data = Awaited<ReturnType<typeof read>>
 export async function write(userId: string, raw: unknown) {
-  const parsed = command.safeParse(raw)
+  const parsed = mutation.safeParse(raw)
   assert(parsed.success, "입력값과 날짜, 수량을 확인해 주세요.")
-  const c = parsed.data
-  return db.transaction(async (tx) => {
-    // Serialize every change to one user's ledger, including corrections and deletes.
-    const [user] = await tx
-      .select({ id: users.id })
-      .from(users)
-      .where(eq(users.id, userId))
-      .for("update")
-    assert(user)
+  const mutationData = parsed.data
+
+  async function apply(
+    tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+    c: z.output<typeof command>,
+  ) {
     if (c.op === "settings") {
       assert(c.theme || c.rate !== undefined, "변경할 설정을 선택해 주세요.")
       await tx
@@ -338,5 +356,48 @@ export async function write(userId: string, raw: unknown) {
       return reward
         ? `육군 한도 ${armyLimit}일에 도달해 지급 ${requestedReward}일 중 ${reward}일만 반영했어요.`
         : `육군 한도 ${armyLimit}일을 이미 채워 지급 ${requestedReward}일은 내역만 저장했어요.`
+  }
+
+  return db.transaction(async (tx) => {
+    // Serialize every change to one user's ledger, including a batch.
+    const [user] = await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.id, userId))
+      .for("update")
+    assert(user)
+    if (mutationData.op !== "entryBatch") return apply(tx, mutationData)
+
+    const { items, newReview, occurredAt, included, memo, expectedRate } = mutationData
+    let { reviewId } = mutationData
+    if (newReview) {
+      assert(!reviewId, "새 회차에 등록할 기록을 확인해 주세요.")
+      const [created] = await tx
+        .insert(reviews)
+        .values({ ...newReview, userId, status: "done", memo: "" })
+        .onConflictDoNothing()
+        .returning({ id: reviews.id })
+      assert(created, "이미 등록된 회차입니다. 새로고침해 주세요.")
+      reviewId = created.id
+    }
+
+    const warnings: string[] = []
+    for (const item of items) {
+      const warning = await apply(tx, {
+        ...item,
+        op: "entry",
+        edit: false,
+        occurredAt,
+        reviewId,
+        included,
+        memo,
+        expectedRate,
+        points: 0,
+        annual: 0,
+        reward: 0,
+      })
+      if (warning) warnings.push(warning)
+    }
+    return warnings.length ? warnings.join(" ") : undefined
   })
 }

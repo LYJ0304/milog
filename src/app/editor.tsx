@@ -6,6 +6,7 @@ import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { save } from "./actions"
 import {
+  branches,
   labels,
   statuses,
   totals,
@@ -30,6 +31,7 @@ export type EditorState =
   | { op: "review"; item: Review }
   | { op: "leave"; item?: Leave }
   | { op: "settings" }
+  | { op: "serviceProfile" }
 const batchKinds = {
   earn: "상점 등록",
   convert: "포상휴가 전환",
@@ -168,38 +170,42 @@ export function Editor({
       ]
     })
     const raw =
-      s.op === "settings"
-        ? { op: s.op, rate: values.rate || null }
-        : noEntry
-          ? { op: "review", ...slot, id, status, reviewDate, memo: values.memo }
-          : batch
-            ? {
-                op: editingRound ? "reviewEntries" : "entryBatch",
-                reviewId: values.reviewId || null,
-                newReview: slot ? { ...slot, reviewDate } : undefined,
-                occurredAt: slot ? reviewDate || date : values.occurredAt,
-                included,
-                memo: values.memo,
-                expectedRate: rate,
-                items: batchItems,
-                removed: originalRecords
-                  .filter((original) => !records.some(({ id }) => id === original.id))
-                  .map(({ id, updatedAt }) => ({ id, version: updatedAt.toISOString() })),
-              }
-            : {
-                ...values,
-                id,
-                edit: !!item,
-                op: s.op,
-                expectedRate: rate,
-                included,
-                reviewId: values.reviewId || null,
-                reviewDate,
-                ...(slot
-                  ? { newReview: { ...slot, reviewDate }, occurredAt: reviewDate || date }
-                  : {}),
-                ...(review ? { year: review.year, month: review.month, round: review.round } : {}),
-              }
+      s.op === "serviceProfile"
+        ? { op: s.op, branch: values.branch, enlistmentDate: values.enlistmentDate }
+        : s.op === "settings"
+          ? { op: s.op, rate: values.rate || null }
+          : noEntry
+            ? { op: "review", ...slot, id, status, reviewDate, memo: values.memo }
+            : batch
+              ? {
+                  op: editingRound ? "reviewEntries" : "entryBatch",
+                  reviewId: values.reviewId || null,
+                  newReview: slot ? { ...slot, reviewDate } : undefined,
+                  occurredAt: slot ? reviewDate || date : values.occurredAt,
+                  included,
+                  memo: values.memo,
+                  expectedRate: rate,
+                  items: batchItems,
+                  removed: originalRecords
+                    .filter((original) => !records.some(({ id }) => id === original.id))
+                    .map(({ id, updatedAt }) => ({ id, version: updatedAt.toISOString() })),
+                }
+              : {
+                  ...values,
+                  id,
+                  edit: !!item,
+                  op: s.op,
+                  expectedRate: rate,
+                  included,
+                  reviewId: values.reviewId || null,
+                  reviewDate,
+                  ...(slot
+                    ? { newReview: { ...slot, reviewDate }, occurredAt: reviewDate || date }
+                    : {}),
+                  ...(review
+                    ? { year: review.year, month: review.month, round: review.round }
+                    : {}),
+                }
     try {
       const result = await save(remove ? { op: "delete", target: s.op, id } : raw)
       if (result.error) {
@@ -235,15 +241,17 @@ export function Editor({
                 ? "심의 내역 편집"
                 : review
                   ? roundName(review) + " 심의"
-                  : s.op === "settings"
-                    ? "전환 기준"
-                    : s.op === "leave"
-                      ? item
-                        ? "휴가 일정 수정"
-                        : "휴가 일정 등록"
-                      : item
-                        ? "기록 수정"
-                        : "기록 추가"}
+                  : s.op === "serviceProfile"
+                    ? "복무 정보 수정"
+                    : s.op === "settings"
+                      ? "전환 기준"
+                      : s.op === "leave"
+                        ? item
+                          ? "휴가 일정 수정"
+                          : "휴가 일정 등록"
+                        : item
+                          ? "기록 수정"
+                          : "기록 추가"}
             </Dialog.Title>
             <Dialog.Close aria-label="닫기">
               <X />
@@ -256,6 +264,31 @@ export function Editor({
             }}
           >
             <div className="fields">
+              {s.op === "serviceProfile" && (
+                <>
+                  <label>
+                    군 구분
+                    <select name="branch" required defaultValue={data.prefs.branch ?? ""}>
+                      <option value="" disabled>
+                        군 구분 선택
+                      </option>
+                      {branches.map((branch) => (
+                        <option key={branch} value={branch}>
+                          {branch}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    입대일
+                    <DateField
+                      name="enlistmentDate"
+                      required
+                      defaultValue={data.prefs.enlistmentDate ?? ""}
+                    />
+                  </label>
+                </>
+              )}
               {s.op === "settings" && (
                 <label>
                   포상휴가 1일 전환 기준 (점)

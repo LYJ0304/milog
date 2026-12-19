@@ -828,3 +828,19 @@ input[type="date"] {
   justify-content: flex-end;
   background: var(--blue);
 }
+
+.calculator-summary {
+  display: grid;
+  gap: 8px;
+}
+
+.calculator-result {
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--field);
+}
+
+.calculator-result output {
+  color: var(--blue);
+  font-weight: 700;
+}

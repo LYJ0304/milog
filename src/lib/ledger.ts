@@ -7,20 +7,23 @@ const number = z.coerce.number().int().min(-1000000).max(1000000)
 const memo = z.string().trim().max(500).default("")
 const id = z.uuid()
 const record = { id, edit: z.boolean().default(false), memo }
+const slot = {
+  year: number.min(1900).max(9999),
+  month: number.min(1).max(12),
+  round: number.min(1).max(2),
+  reviewDate: z.iso.date().nullable(),
+}
 const command = z.discriminatedUnion("op", [
   z.object({
     op: z.literal("settings"),
-    theme: z.enum(["light", "dark"]),
-    rate: number.min(1).nullable(),
+    theme: z.enum(["light", "dark"]).optional(),
+    rate: number.min(1).nullable().optional(),
   }),
   z.object({
     op: z.literal("review"),
     ...record,
-    year: number.min(1900).max(9999),
-    month: number.min(1).max(12),
-    round: number.min(1).max(2),
+    ...slot,
     status: z.enum(["none", "done"]),
-    reviewDate: z.iso.date().nullable(),
   }),
   z.object({
     op: z.literal("leave"),
@@ -35,6 +38,7 @@ const command = z.discriminatedUnion("op", [
   z.object({
     op: z.literal("entry"),
     ...record,
+    newReview: z.object(slot).optional(),
     reviewId: id.nullable().default(null),
     title: z.string().trim().max(100).default(""),
     type: z.enum(["initial", "earn", "deduct", "adjust", "convert", "annual", "reward"]),
@@ -89,6 +93,7 @@ export async function write(userId: string, raw: unknown) {
       .for("update")
     assert(user)
     if (c.op === "settings") {
+      assert(c.theme || c.rate !== undefined, "변경할 설정을 선택해 주세요.")
       await tx
         .update(settings)
         .set({ theme: c.theme, rate: c.rate })
@@ -143,32 +148,41 @@ export async function write(userId: string, raw: unknown) {
         .delete(transactions)
         .where(and(eq(transactions.userId, userId), eq(transactions.leaveId, c.id)))
       if (status === "used")
-        await tx
-          .insert(transactions)
-          .values({
-            userId,
-            leaveId: c.id,
-            type: type === "annual" ? "annualUsed" : "rewardUsed",
-            points: 0,
-            annual: type === "annual" ? -days : 0,
-            reward: type === "reward" ? -days : 0,
-            title: memo || (type === "annual" ? "연가" : "포상휴가"),
-            memo,
-            occurredAt: startDate,
-          })
+        await tx.insert(transactions).values({
+          userId,
+          leaveId: c.id,
+          type: type === "annual" ? "annualUsed" : "rewardUsed",
+          points: 0,
+          annual: type === "annual" ? -days : 0,
+          reward: type === "reward" ? -days : 0,
+          title: memo || (type === "annual" ? "연가" : "포상휴가"),
+          memo,
+          occurredAt: startDate,
+        })
       return
     }
     const [old] = await tx.select().from(transactions).where(entryWhere)
     if (c.edit) assert(old && !old.leaveId)
     else assert(!old, "이미 처리된 요청입니다.")
-    if (c.reviewId) {
+    let reviewId = c.reviewId
+    if (c.newReview) {
+      assert(!reviewId && !c.edit, "새 회차에 등록할 기록을 확인해 주세요.")
+      // A failed first entry must roll back the round as well.
+      const [created] = await tx
+        .insert(reviews)
+        .values({ ...c.newReview, userId, status: "done", memo: "" })
+        .onConflictDoNothing()
+        .returning({ id: reviews.id })
+      assert(created, "이미 등록된 회차입니다. 새로고침해 주세요.")
+      reviewId = created.id
+    } else if (c.reviewId) {
       const [r] = await tx
         .select()
         .from(reviews)
         .where(and(eq(reviews.userId, userId), eq(reviews.id, c.reviewId)))
       assert(r?.status === "done", "심의를 기록 완료로 저장해 주세요.")
     }
-    const { type, amount, reviewId, memo, occurredAt } = c
+    const { type, amount, memo, occurredAt } = c
     let points = 0,
       annual = 0,
       reward = 0,

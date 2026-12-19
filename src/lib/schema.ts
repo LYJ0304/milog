@@ -37,7 +37,7 @@ export const settings = pgTable(
     userId: owner().unique(),
     branch: text({ enum: branches }),
     enlistmentDate: date("enlistment_date"),
-    rate: integer("points_per_reward_leave"),
+    rate: integer("points_per_reward_leave").default(10),
     theme: text().default("light").notNull(),
   },
   (t) => [check("valid_settings", sql`${t.rate}>0 and ${t.theme} in ('light','dark')`)],

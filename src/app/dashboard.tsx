@@ -1,5 +1,6 @@
 "use client"
-import { useState } from "react"
+import { DateField } from "./date-field"
+import { useState, useEffect } from "react"
 import { signIn, signOut } from "next-auth/react"
 import {
   House,
@@ -8,21 +9,25 @@ import {
   Settings,
   Plus,
   ChevronRight,
-  ChevronLeft,
-  ArrowLeftRight,
-  Coins,
-  Award,
-  Palmtree,
-  Gift,
   Download,
   LogOut,
-  SlidersHorizontal,
   History,
-  PenLine,
-  Minus,
+  ChevronDown,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { branches, slots, totals, statuses, type Entry, type Leave, type Review } from "@/lib/model"
+import {
+  branches,
+  slots,
+  totals,
+  changes,
+  koreanDate,
+  leaveRange,
+  roundName,
+  type Slot,
+  type Entry,
+  type Leave,
+  type Review,
+} from "@/lib/model"
 import type { Data } from "@/lib/ledger"
 import { Editor, type EditorState } from "./editor"
 function Brand() {
@@ -40,9 +45,9 @@ export function Login() {
   return (
     <main className="login">
       <section>
-        <div className="scene">
+        <div className="intro">
           <Brand />
-          <h1>{joining ? "회원가입" : "나의 복무 기록"}</h1>
+          <h1>{joining ? "회원가입" : "로그인"}</h1>
         </div>
         <form
           method="post"
@@ -124,8 +129,9 @@ export function Login() {
               </fieldset>
               <label>
                 입대일
-                <input type="date" name="enlistmentDate" required />
+                <DateField name="enlistmentDate" required />
               </label>
+              <small>군 구분과 입대일은 설정의 복무 정보에 표시돼요.</small>
             </>
           )}
           {message && <p role="status">{message}</p>}
@@ -150,220 +156,336 @@ export function Login() {
 }
 const tabs = ["홈", "상벌심의", "휴가", "설정"]
 const icons = [House, ClipboardList, CalendarDays, Settings]
-const md = (d: string) => d.slice(5).replace("-", ".")
-const delta = (n: number) => (n > 0 ? "+" + n : String(n))
-function Empty() {
-  return <p className="empty">아직 기록이 없어요.</p>
+const arrow = <ChevronRight size={17} aria-hidden />
+const plus = <Plus size={17} aria-hidden />
+function leaveType(l: Leave) {
+  return l.type === "annual" ? "연가" : "포상휴가"
+}
+
+function ReviewList({
+  data,
+  date,
+  focus,
+  open,
+  entryRow,
+}: {
+  data: Data
+  date: string
+  focus?: Review
+  open: (state: EditorState) => void
+  entryRow: (t: Entry) => React.ReactNode
+}) {
+  const now = Number(date.slice(0, 4))
+  const [year, setYear] = useState(focus?.year ?? now)
+  const [expanded, setExpanded] = useState(focus?.id)
+  const [targetMonth, setTargetMonth] = useState(focus?.month)
+  const latest = Math.min(9999, Math.max(now + 1, year + 1))
+  const first = Math.max(1900, Math.min(now - 5, year - 5))
+  const rounds = slots(year, data.rounds)
+  useEffect(() => {
+    const month = targetMonth ?? (year === now ? Number(date.slice(5, 7)) : 12)
+    document.getElementById("month-" + month)?.scrollIntoView({ block: "start" })
+  }, [targetMonth, year, now, date])
+  function row(slot: Slot, review?: Review) {
+    const items = review ? data.entries.filter((t) => t.reviewId === review.id) : []
+    const active = !!review && expanded === review.id
+    const label = !review
+      ? "미입력"
+      : review.status === "none"
+        ? "해당 사항 없음"
+        : items.map((t) => t.title).join(" · ") || "기록 완료"
+    return (
+      <div key={slot.round} className="slot">
+        <button
+          className="row"
+          aria-expanded={review ? active : undefined}
+          aria-label={roundName(slot) + " " + label}
+          onClick={() =>
+            review ? setExpanded(active ? undefined : review.id) : open({ op: "entry", slot })
+          }
+        >
+          <b>{slot.round}차</b>
+          <span className={items.length ? "" : "muted"}>{label}</span>
+          <b className="delta">{changes(items)}</b>
+          {review ? <ChevronDown size={17} className={active ? "rotate-180" : ""} /> : plus}
+        </button>
+        {active && (
+          <div className="detail">
+            <div className="between">
+              <small>
+                {review.reviewDate
+                  ? koreanDate(review.reviewDate)
+                  : review.status === "none"
+                    ? "해당 사항 없음"
+                    : "기록 완료"}
+              </small>
+              <button className="link" onClick={() => open({ op: "review", item: review })}>
+                회차 수정
+              </button>
+            </div>
+            {review.memo && <p>{review.memo}</p>}
+            {items.map(entryRow)}
+            {review.status === "done" && (
+              <button className="link" onClick={() => open({ op: "entry", review })}>
+                {plus}내역 추가
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    )
+  }
+  return (
+    <>
+      <div className="year between">
+        <select
+          aria-label="연도"
+          value={year}
+          onChange={(e) => {
+            setTargetMonth(undefined)
+            setYear(+e.target.value)
+            setExpanded(undefined)
+          }}
+        >
+          {Array.from({ length: latest - first + 1 }, (_, i) => (
+            <option key={i} value={latest - i}>
+              {latest - i}년
+            </option>
+          ))}
+        </select>
+        <button
+          className="link"
+          onClick={() => {
+            setTargetMonth(undefined)
+            setYear(now)
+            document.getElementById("month-" + Number(date.slice(5, 7)))?.scrollIntoView()
+          }}
+        >
+          이번 달
+        </button>
+      </div>
+      {rounds
+        .filter((s) => s.round === 2)
+        .map(({ month }, i) => (
+          <section key={month} className="month" id={"month-" + month}>
+            <h2>{month}월</h2>
+            {rounds.slice(2 * i, 2 * i + 2).map(({ review, ...slot }) => row(slot, review))}
+          </section>
+        ))}
+    </>
+  )
 }
 export function Dashboard({ data, date }: { data: Data; date: string }) {
   const { prefs, entries, rounds, list } = data
   const [tab, setTab] = useState(0)
   const [history, setHistory] = useState(false)
-  const [year, setYear] = useState(+date.slice(0, 4))
+  const [focus, setFocus] = useState<Review>()
   const [editor, open] = useState<EditorState | null>(null)
   const { remaining, points, annual, reward, earned, planned, used, available } = totals(
     entries,
     list,
   )
   const { rate } = prefs
-  function go(i: number, log = false) {
+  const year = Number(date.slice(0, 4))
+  const weekday = new Intl.DateTimeFormat("ko-KR", {
+    timeZone: "Asia/Seoul",
+    weekday: "long",
+  }).format(new Date(date))
+  const records = entries.filter((t) => !t.leaveId)
+  const initial = records.filter((t) => t.type === "initial")
+  const grants = records.filter((t) => t.annual || t.reward)
+  const plannedLeaves = list.filter((l) => l.status === "planned").reverse()
+  const next = plannedLeaves[0]
+  const completed = list.filter((l) => l.status === "used")
+  const cancelled = list.filter((l) => l.status === "cancelled")
+  const empty = !entries.length && !rounds.length && !list.length
+  function go(i: number, log = false, r?: Review) {
+    setFocus(r)
     setTab(i)
     setHistory(log)
     window.scrollTo(0, 0)
   }
-  const dateLabel = new Intl.DateTimeFormat("ko-KR", {
-    timeZone: "Asia/Seoul",
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    weekday: "short",
-  }).format(new Date(date))
+  const addEntry = () => open({ op: "entry" })
+  const addLeave = () => open({ op: "leave" })
+  const addInitial = () => open({ op: "entry", type: "initial" })
   function entryRow(t: Entry) {
-    const Icon =
-      t.type === "convert"
-        ? ArrowLeftRight
-        : t.type === "deduct"
-          ? Minus
-          : t.type === "reward"
-            ? Gift
-            : t.type === "annual"
-              ? Palmtree
-              : t.type === "adjust"
-                ? SlidersHorizontal
-                : Award
     return (
       <button key={t.id} className="row" onClick={() => open({ op: "entry", item: t })}>
-        <i className={t.reward ? "violet" : ""}>
-          <Icon />
-        </i>
         <span>
           {t.title}
           <small>
-            {t.occurredAt.replaceAll("-", ". ")}
+            {koreanDate(t.occurredAt, year)}
             {t.memo && " · " + t.memo}
           </small>
         </span>
-        <b className={t.points < 0 && !t.reward ? "negative" : "blue"}>
-          {[
-            t.points && delta(t.points) + "점",
-            t.annual && "연가 " + delta(t.annual) + "일",
-            t.reward && "포상 " + delta(t.reward) + "일",
-          ]
-            .filter(Boolean)
-            .join(" · ") || "0점"}
-        </b>
+        <b className="delta">{changes([t])}</b>
       </button>
     )
   }
-  function reviewRow(r: Review) {
-    const links = entries.filter((t) => t.reviewId === r.id)
-    const { points: p, reward: v, annual: a } = totals(links)
-    const Icon = v ? Gift : r.status === "none" ? Minus : Award
-    return (
-      <button
-        key={r.id}
-        className="row"
-        onClick={() => {
-          setYear(r.year)
-          go(1)
-        }}
-      >
-        <i className={v ? "violet" : ""}>
-          <Icon />
-        </i>
-        <span>
-          {r.month}월 {r.round}차 심의
-          <small>
-            {links.map((t) => t.title).join(" · ") ||
-              (r.status === "none" ? "해당 사항 없음" : "기록 완료")}
-          </small>
-        </span>
-        <b className={v ? "purple" : p < 0 ? "negative" : "blue"}>
-          {[p && delta(p) + "점", v + a && delta(v + a) + "일"].filter(Boolean).join(" · ") || "—"}
-        </b>
-      </button>
-    )
-  }
-  function leaveRow(l: Leave) {
-    const isAnnual = l.type === "annual"
-    const Icon = isAnnual ? Palmtree : Gift
+  function leaveRow(l: Leave, home = false) {
     return (
       <button key={l.id} className="row" onClick={() => open({ op: "leave", item: l })}>
-        <i className={isAnnual ? "green" : "violet"}>
-          <Icon />
-        </i>
         <span>
-          {isAnnual ? "연가" : "포상휴가"}
-          {l.memo && " · " + l.memo}
-          <small>
-            {l.startDate.replaceAll("-", ". ")}
-            {l.startDate !== l.endDate &&
-              " – " +
-                (l.startDate.slice(0, 4) === l.endDate.slice(0, 4) ? md(l.endDate) : l.endDate)
-                  .replaceAll("-", ". ")
-                  .replace(/\.(?! )/g, ". ")}
-          </small>
+          {leaveType(l)}
+          {home ? " 사용" : l.memo && " · " + l.memo}
+          <small>{leaveRange(l, year)}</small>
         </span>
-        <b>{l.days}일</b>
+        <b>
+          {l.status === "used" ? "−" : ""}
+          {l.days}일
+        </b>
       </button>
     )
   }
+  function reviewRow(r: Review, items: Entry[]) {
+    const { points: p, reward: v, annual: a } = totals(items)
+    const desc = items.length
+      ? items
+          .map((t) =>
+            items.length > 1 && t.points
+              ? t.title + " " + (t.points > 0 ? "+" : "") + t.points + "점"
+              : t.title,
+          )
+          .join(" · ")
+      : r.status === "none"
+        ? "해당 사항 없음"
+        : "기록 완료"
+    return (
+      <button key={r.id} className="row" onClick={() => go(1, false, r)}>
+        <span>
+          {r.year !== year && r.year + "년 "}
+          {roundName(r)} 심의<small>{desc}</small>
+        </span>
+        <b className={p > 0 || v > 0 || a > 0 ? "delta blue" : "delta"}>{changes(items)}</b>
+      </button>
+    )
+  }
+  function recent() {
+    const seoulDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" })
+    const events = [
+      ...rounds.map((r) => {
+        const items = records.filter((t) => t.reviewId === r.id)
+        return {
+          date: r.reviewDate ?? items[0]?.occurredAt ?? seoulDate.format(r.createdAt),
+          row: reviewRow(r, items),
+        }
+      }),
+      ...completed.map((l) => ({ date: l.startDate, row: leaveRow(l, true) })),
+      ...records
+        .filter((t) => !t.reviewId && t.type !== "initial")
+        .map((t) => ({ date: t.occurredAt, row: entryRow(t) })),
+    ]
+    return events
+      .sort((a, b) => b.date.localeCompare(a.date))
+      .slice(0, 6)
+      .map((e) => e.row)
+  }
   const summary = (
-    <section className="summary">
-      <div className="scene">
-        <h2>전체 잔여 휴가</h2>
+    <section className="balance">
+      <div className="between">
+        <h2>남은 휴가</h2>
+        {tab === 2 && (
+          <button className="link" onClick={addLeave}>
+            {plus}휴가 일정 등록
+          </button>
+        )}
+      </div>
+      <div className="between">
         <strong>
           {remaining}
           <em>일</em>
         </strong>
-        <div className="split">
-          <span>
-            연가 <b>{annual}일</b>
-          </span>
-          <span>
-            포상휴가 <b>{reward}일</b>
-          </span>
-        </div>
-      </div>
-      <div className="stats">
-        {["사용 예정", "사용 가능", "누적 사용"].map((s, i) => (
-          <div key={s}>
-            {s}
-            <b>{[planned, available, used][i]}일</b>
-          </div>
-        ))}
-      </div>
-    </section>
-  )
-  const pointCard = (
-    <section className="points">
-      <button className="inline-flex items-center gap-1" onClick={() => go(1, true)}>
-        <h2>보유 상점</h2>
-        <ChevronRight size={17} />
-      </button>
-      <div className="flex items-baseline gap-4">
-        <strong>
-          {points}
-          <em>점</em>
-        </strong>
-        <small>누적 획득 {earned}점</small>
-      </div>
-      <div className="coin" aria-hidden="true">
-        P
-      </div>
-      <div className="track">
-        <div
-          style={{ width: (rate ? Math.max(0, Math.min(100, (points / rate) * 100)) : 0) + "%" }}
-        />
-      </div>
-      <div className="flex justify-between gap-2 text-sm">
-        {rate ? (
-          <>
-            <span>
-              {points >= rate ? (
-                "포상휴가 1일 전환 가능"
-              ) : (
-                <>
-                  포상휴가 1일까지 <b className="blue">{rate - points}점</b>
-                </>
-              )}
-            </span>
-            <b>
-              {points} / {rate}점
-            </b>
-          </>
-        ) : (
-          <button className="blue" onClick={() => go(3)}>
-            설정에서 전환 기준을 등록하세요
+        {tab === 0 && (
+          <button className="link" onClick={addLeave}>
+            {plus}휴가 계획
           </button>
         )}
       </div>
-      <Button
-        className="soft"
-        disabled={!rate || points < rate}
-        onClick={() => open({ op: "entry", type: "convert" })}
-      >
-        <ArrowLeftRight />
-        포상휴가 전환
-      </Button>
+      <div className="split">
+        <span>
+          연가 <b>{annual}일</b>
+        </span>
+        <span>
+          포상휴가 <b>{reward}일</b>
+        </span>
+      </div>
+      {tab === 0 && next && (
+        <button className="upcoming" onClick={() => open({ op: "leave", item: next })}>
+          <CalendarDays size={22} />
+          <span>
+            {leaveRange(next, year)} · {leaveType(next)} {next.days}일
+            <small>
+              예정 {planned}일 제외 · {available}일 사용 가능
+            </small>
+          </span>
+          {arrow}
+        </button>
+      )}
+      {empty && (
+        <button className="upcoming" onClick={addInitial}>
+          지금 가진 상점과 휴가 입력하기{arrow}
+        </button>
+      )}
+      <div className="between info">
+        <span>
+          누적 사용 {used}일{tab === 0 && !next && !empty && " · 사용 가능 " + available + "일"}
+        </span>
+        {tab === 0 ? (
+          <button className="link muted" onClick={() => go(2)}>
+            휴가 내역 {arrow}
+          </button>
+        ) : (
+          <span>
+            예정 {planned}일 · 사용 가능 {available}일
+          </span>
+        )}
+      </div>
     </section>
   )
-  function recent(title: string, i: number, rows: React.ReactNode[]) {
-    return (
-      <section className="panel">
-        <div className="between">
-          <h2>{title}</h2>
-          <button className="more" onClick={() => go(i)}>
-            전체 보기
-            <ChevronRight size={15} />
+  const pointsView = (
+    <section className="points">
+      <div className="between">
+        <h2>보유 상점</h2>
+        {history ? (
+          <b>{points}점</b>
+        ) : (
+          <button className="amount" onClick={() => go(1, true)}>
+            {points}점 {arrow}
           </button>
-        </div>
-        {rows.length ? rows : <Empty />}
-      </section>
-    )
-  }
-  const records = entries.filter((t) => !t.leaveId)
-  const action = tab === 2 ? () => open({ op: "leave" }) : () => open({ op: "entry" })
+        )}
+      </div>
+      {rate && (
+        <progress
+          aria-label="포상휴가 전환 진행률"
+          max={rate}
+          value={Math.max(0, Math.min(points, rate))}
+        />
+      )}
+      <div className="between info">
+        {rate ? (
+          <span>
+            {rate}점당 1일 ·{" "}
+            <b className="blue">
+              {points >= rate
+                ? Math.floor(points / rate) + "일 전환 가능"
+                : rate - points + "점 더 필요"}
+            </b>
+          </span>
+        ) : (
+          <button className="link" onClick={() => open({ op: "settings", field: "rate" })}>
+            전환 기준 설정 {arrow}
+          </button>
+        )}
+        <span>누적 획득 {earned}점</span>
+      </div>
+      {rate && points >= rate && (
+        <button className="link" onClick={() => open({ op: "entry", type: "convert" })}>
+          포상휴가 전환 {arrow}
+        </button>
+      )}
+    </section>
+  )
+  const rows = tab === 0 ? recent() : []
   return (
     <div className={"shell " + prefs.theme}>
       <header>
@@ -371,7 +493,7 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
           <button onClick={() => go(0)}>
             <Brand />
           </button>
-          <nav>
+          <nav aria-label="주 메뉴">
             {tabs.map((name, i) => {
               const Icon = icons[i]
               return (
@@ -386,182 +508,158 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
               )
             })}
           </nav>
-          <time>
-            <CalendarDays size={17} />
-            {dateLabel}
+          <time dateTime={date}>
+            {koreanDate(date, year)} {weekday}
           </time>
         </div>
       </header>
-      <main>
-        <div className="between heading">
-          <h1>{tab === 0 ? "나의 현황" : tabs[tab]}</h1>
-          {tab !== 3 && (
-            <Button className="primary" onClick={action}>
-              <Plus />
-              {tab === 2 ? "휴가 등록" : "기록 추가"}
-            </Button>
-          )}
-        </div>
+      <main className={tab === 0 ? "home" : tab === 2 ? "leaves" : "single"}>
         {tab === 0 && (
-          <div className="cards">
-            {summary}
-            {pointCard}
-            {recent("최근 상벌심의", 1, rounds.slice(0, 3).map(reviewRow))}
-            {recent(
-              "최근 휴가 사용",
-              2,
-              list
-                .filter((l) => l.status === "used")
-                .slice(0, 3)
-                .map(leaveRow),
-            )}
-          </div>
+          <>
+            <h1 className="sr-only">홈</h1>
+            <div className="overview">
+              {summary}
+              {pointsView}
+            </div>
+            <section className="recent">
+              <div className="between">
+                <h2>최근 기록</h2>
+                <button className="link" onClick={addEntry}>
+                  {plus}기록 추가
+                </button>
+              </div>
+              {rows.length ? (
+                rows
+              ) : (
+                <p className="empty">상벌심의와 휴가 사용 기록이 여기에 표시돼요.</p>
+              )}
+            </section>
+          </>
         )}
         {tab === 1 && (
-          <div className="stack">
-            <div className="switch">
-              {["회차별 심의", "변동 이력"].map((n, i) => (
-                <button key={n} aria-pressed={!!i === history} onClick={() => setHistory(!!i)}>
-                  {n}
+          <>
+            <div className="review-head">
+              <div className="between">
+                <h1>상벌심의</h1>
+                <button className="link" onClick={addEntry}>
+                  {plus}기록 추가
                 </button>
-              ))}
+              </div>
+              <div className="switch">
+                {["회차별 심의", "변동 이력"].map((name, i) => (
+                  <button key={name} aria-pressed={history === !!i} onClick={() => go(1, !!i)}>
+                    {name}
+                  </button>
+                ))}
+              </div>
             </div>
             {history ? (
               <>
-                {pointCard}
-                <section className="panel">
+                {pointsView}
+                <section>
                   <h2>상점 및 휴가 지급 이력</h2>
-                  {records.length ? records.map(entryRow) : <Empty />}
+                  {records.length ? (
+                    records.map(entryRow)
+                  ) : (
+                    <p className="empty">아직 변동 내역이 없어요.</p>
+                  )}
                 </section>
               </>
             ) : (
-              <>
-                <div className="year">
-                  <button aria-label="이전 연도" onClick={() => setYear(year - 1)}>
-                    <ChevronLeft />
-                  </button>
-                  {year}년
-                  <button aria-label="다음 연도" onClick={() => setYear(year + 1)}>
-                    <ChevronRight />
-                  </button>
-                </div>
-                <div className="cards">
-                  {slots(year, rounds).map(({ review: r, ...slot }) => (
-                    <section className="round" key={slot.month + "-" + slot.round}>
-                      <div className="between">
-                        <button
-                          className="inline-flex items-center gap-2"
-                          onClick={() => open({ op: "review", slot, item: r })}
-                        >
-                          <h2>
-                            {slot.month}월 {slot.round}차
-                          </h2>
-                          <PenLine size={15} />
-                        </button>
-                        <small className={r ? "blue" : ""}>
-                          {!r ? "미입력" : r.status === "none" ? "해당 사항 없음" : "기록 완료"}
-                        </small>
-                      </div>
-                      {r && <small>{[r.reviewDate, r.memo].filter(Boolean).join(" · ")}</small>}
-                      {r && entries.filter((t) => t.reviewId === r.id).map(entryRow)}
-                      {r?.status !== "none" && (
-                        <button
-                          className="add"
-                          onClick={() =>
-                            open(r ? { op: "entry", review: r } : { op: "review", slot })
-                          }
-                        >
-                          <Plus size={16} />
-                          {r ? "내역 추가" : "심의 등록"}
-                        </button>
-                      )}
-                    </section>
-                  ))}
-                </div>
-              </>
+              <ReviewList date={date} data={data} focus={focus} open={open} entryRow={entryRow} />
             )}
-          </div>
+          </>
         )}
         {tab === 2 && (
-          <div className="cards items-start">
-            <div className="stack">
+          <>
+            <div>
+              <h1 className="sr-only">휴가</h1>
               {summary}
-              <section className="panel">
-                <div className="between">
-                  <h2>휴가 지급 내역</h2>
-                  <button
-                    className="more blue"
-                    onClick={() => open({ op: "entry", type: "annual" })}
-                  >
-                    <Plus size={16} />
-                    휴가 추가
-                  </button>
-                </div>
-                {records.filter((t) => t.annual || t.reward).map(entryRow)}
+              <section>
+                <h2>예정된 휴가</h2>
+                {next ? (
+                  plannedLeaves.map((l) => leaveRow(l))
+                ) : (
+                  <p className="empty">예정된 휴가가 없어요.</p>
+                )}
               </section>
             </div>
-            <div className="stack">
-              {Object.entries(statuses).map(([k, v]) => {
-                const rows = list.filter((l) => l.status === k)
-                return (
-                  <section className="panel" key={k}>
-                    <h2>{v} 휴가</h2>
-                    {rows.length ? (
-                      (k === "planned" ? rows.reverse() : rows).map(leaveRow)
-                    ) : (
-                      <Empty />
-                    )}
-                  </section>
-                )
-              })}
+            <div>
+              {!!completed.length && (
+                <section>
+                  <h2>사용 내역</h2>
+                  {completed.map((l) => leaveRow(l))}
+                </section>
+              )}
+              <section>
+                <div className="between">
+                  <h2>지급 내역</h2>
+                  <button className="link" onClick={() => open({ op: "entry", type: "annual" })}>
+                    {plus}받은 휴가 입력
+                  </button>
+                </div>
+                {grants.map(entryRow)}
+              </section>
+              {!!cancelled.length && (
+                <details>
+                  <summary>취소 내역 ({cancelled.length})</summary>
+                  {cancelled.map((l) => leaveRow(l))}
+                </details>
+              )}
             </div>
-          </div>
+          </>
         )}
         {tab === 3 && (
-          <section className="panel settings">
-            <button className="row" onClick={() => open({ op: "settings" })}>
-              <SlidersHorizontal />
-              <span>
-                전환 기준 및 화면 모드
-                <small>
-                  {rate ? rate + "점당 1일" : "전환 기준 미설정"} ·{" "}
-                  {prefs.theme === "dark" ? "다크" : "라이트"}
-                </small>
-              </span>
-              <ChevronRight />
-            </button>
+          <div className="settings">
+            <h1>설정</h1>
             {prefs.branch && prefs.enlistmentDate && (
-              <div className="row">
-                <CalendarDays />
-                <span>
+              <section>
+                <h2>계정</h2>
+                <div className="row">
                   복무 정보
                   <small>
-                    {prefs.branch} · {prefs.enlistmentDate} 입대
+                    {prefs.branch} · {koreanDate(prefs.enlistmentDate)} 입대
                   </small>
-                </span>
-              </div>
+                </div>
+              </section>
             )}
-            <button className="row" onClick={() => open({ op: "entry", type: "initial" })}>
-              <Coins />
-              <span>
-                초기 보유량 등록<small>상점 · 연가 · 포상휴가를 원장에 추가합니다</small>
-              </span>
-              <Plus />
-            </button>
-            {records.filter((t) => t.type === "initial").map(entryRow)}
-            <button className="row" onClick={() => go(1, true)}>
-              <History />
-              변동 이력 관리
-            </button>
-            <a className="row" href="/api/export" download>
-              <Download />
-              데이터 내보내기 (JSON)
-            </a>
-            <button className="row" onClick={() => signOut()}>
+            <section>
+              <h2>상점 및 휴가</h2>
+              <button className="row" onClick={() => open({ op: "settings", field: "rate" })}>
+                전환 기준<small>{rate ? rate + "점당 1일" : "미설정"}</small>
+                {arrow}
+              </button>
+              {initial.length ? (
+                initial.map(entryRow)
+              ) : (
+                <button className="row" onClick={addInitial}>
+                  초기 보유량 등록{plus}
+                </button>
+              )}
+            </section>
+            <section>
+              <h2>화면</h2>
+              <button className="row" onClick={() => open({ op: "settings", field: "theme" })}>
+                화면 모드<small>{prefs.theme === "dark" ? "다크" : "라이트"}</small>
+                {arrow}
+              </button>
+            </section>
+            <section>
+              <h2>데이터</h2>
+              <button className="row" onClick={() => go(1, true)}>
+                <History />
+                변동 이력{arrow}
+              </button>
+              <a className="row" href="/api/export" download>
+                <Download />
+                데이터 내보내기 (JSON)
+              </a>
+            </section>
+            <button className="row muted" onClick={() => signOut()}>
               <LogOut />
               로그아웃
             </button>
-          </section>
+          </div>
         )}
       </main>
       {editor && <Editor key={editor.op} state={editor} data={data} date={date} change={open} />}

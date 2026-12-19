@@ -46,3 +46,36 @@ export function totals(entries: Entry[], list: Leave[] = []) {
     available: remaining - days("planned"),
   }
 }
+
+export type Slot = Pick<Review, "year" | "month" | "round">
+export const roundName = (slot: Slot) => `${slot.month}월 ${slot.round}차`
+export function koreanDate(value: string, year?: number) {
+  const [y, m, d] = value.split("-").map(Number)
+  return (y === year ? "" : y + "년 ") + m + "월 " + d + "일"
+}
+export function leaveRange(leave: Leave, year: number) {
+  const start = koreanDate(leave.startDate, year)
+  if (leave.startDate === leave.endDate) return start
+  return (
+    start +
+    " – " +
+    (leave.startDate.slice(0, 7) === leave.endDate.slice(0, 7)
+      ? Number(leave.endDate.slice(-2)) + "일"
+      : koreanDate(leave.endDate, Number(leave.startDate.slice(0, 4))))
+  )
+}
+function signed(n: number) {
+  return n > 0 ? "+" + n : String(n)
+}
+export function changes(items: Entry[]) {
+  const { points, annual, reward } = totals(items)
+  return (
+    [
+      items.some((t) => t.points !== 0) && signed(points) + "점",
+      annual && "연가 " + signed(annual) + "일",
+      reward && "포상 " + signed(reward) + "일",
+    ]
+      .filter(Boolean)
+      .join(" · ") || (items.length ? "0점" : "")
+  )
+}

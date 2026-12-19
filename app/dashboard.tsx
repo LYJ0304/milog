@@ -45,6 +45,7 @@ export function Login() {
           <h1>{joining ? "회원가입" : "나의 복무 기록"}</h1>
         </div>
         <form
+          method="post"
           key={String(joining)}
           onSubmit={async (e) => {
             e.preventDefault()

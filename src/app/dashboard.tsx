@@ -769,18 +769,17 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
         {tab === 3 && (
           <div className="settings">
             <h1>설정</h1>
-            {prefs.branch && (
-              <section>
-                <h2>계정</h2>
-                <div className="row">
-                  복무 정보
-                  <small>
-                    {prefs.branch}
-                    {prefs.enlistmentDate && " · " + koreanDate(prefs.enlistmentDate) + " 입대"}
-                  </small>
-                </div>
-              </section>
-            )}
+            <section>
+              <h2>계정</h2>
+              <button type="button" className="row" onClick={() => open({ op: "serviceProfile" })}>
+                복무 정보
+                <small>
+                  {prefs.branch ?? "미설정"}
+                  {prefs.enlistmentDate && " · " + koreanDate(prefs.enlistmentDate) + " 입대"}
+                </small>
+                {arrow}
+              </button>
+            </section>
             <section>
               <h2>상점 및 휴가</h2>
               <button className="row" onClick={() => open({ op: "settings" })}>

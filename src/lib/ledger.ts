@@ -28,6 +28,11 @@ const count = z
   .transform(Number)
   .pipe(z.int().min(0).max(1000000))
 const command = z.discriminatedUnion("op", [
+  z.object({
+    op: z.literal("serviceProfile"),
+    branch: z.enum(branches),
+    enlistmentDate: z.iso.date().refine((date) => !date.startsWith("0000")),
+  }),
   z.object({ op: z.literal("skip") }),
   z.object({
     op: z.literal("opening"),
@@ -147,6 +152,13 @@ export async function write(userId: string, raw: unknown) {
     tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
     c: z.output<typeof command>,
   ) {
+    if (c.op === "serviceProfile") {
+      await tx
+        .update(settings)
+        .set({ branch: c.branch, enlistmentDate: c.enlistmentDate })
+        .where(eq(settings.userId, userId))
+      return
+    }
     if (c.op === "settings") {
       assert(c.theme || c.rate !== undefined, "변경할 설정을 선택해 주세요.")
       await tx

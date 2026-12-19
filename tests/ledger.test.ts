@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm"
 import { read, write } from "@/lib/ledger"
 import { client, db } from "@/lib/db"
 import { users, settings } from "@/lib/schema"
-import { totals, slots } from "@/lib/model"
+import { totals, slots, changes } from "@/lib/model"
 let uid: string
 const ids: string[] = []
 beforeEach(async () => {
@@ -119,4 +119,38 @@ it("isolates users", async () => {
   await add("earn", 5, id)
   await expect(write(ids[0], { op: "delete", target: "entry", id })).rejects.toThrow()
   expect((await balance()).points).toBe(5)
+})
+
+it("saves a round and its first entry together and rolls back a failed conversion", async () => {
+  const newReview = { year: 2026, month: 5, round: 1, reviewDate: null }
+  const entry = {
+    op: "entry",
+    id: randomUUID(),
+    newReview,
+    occurredAt: "2026-05-10",
+    type: "convert",
+    expectedRate: 10,
+  }
+  await expect(write(uid, entry)).rejects.toThrow("부족")
+  expect((await read(uid)).rounds).toHaveLength(0)
+  await write(uid, { ...entry, type: "earn", amount: 2 })
+  await expect(write(uid, { ...entry, id: randomUUID(), type: "earn" })).rejects.toThrow(
+    "이미 등록",
+  )
+  const { rounds, entries } = await read(uid)
+  expect(rounds).toHaveLength(1)
+  expect(entries).toHaveLength(1)
+  expect(entries[0].reviewId).toEqual(rounds[0].id)
+})
+it("distinguishes offsetting points from a round without entries", async () => {
+  await add("earn", 1)
+  await add("deduct", 1)
+  expect(changes((await read(uid)).entries)).toBe("0점")
+  expect(changes([])).toBe("")
+})
+it("changes theme and rate independently", async () => {
+  await write(uid, { op: "settings", theme: "dark" })
+  expect((await read(uid)).prefs.rate).toBe(10)
+  await write(uid, { op: "settings", rate: null })
+  expect((await read(uid)).prefs).toMatchObject({ rate: null, theme: "dark" })
 })

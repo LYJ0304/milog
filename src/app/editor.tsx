@@ -13,6 +13,7 @@ import {
   openingOf,
   rewardStatus,
   roundName,
+  slots,
   type Slot,
   type Entry,
   type Leave,
@@ -118,6 +119,14 @@ export function Editor({
       (s.op === "entry" ? s.review?.reviewDate : null) ??
       (context ? undefined : date),
   )
+  const entryMonth = (occurred || date).slice(0, 7)
+  const [entryYear, entryMonthNumber] = entryMonth.split("-").map(Number)
+  const monthlySlots =
+    s.op === "entry" && !entry && !context
+      ? slots(entryYear, data.rounds)
+          .filter(({ month }) => month === entryMonthNumber)
+          .reverse()
+      : []
   const [override, setOverride] = useState(entry?.included ?? leave?.included)
   const eligible =
     opening &&
@@ -148,6 +157,18 @@ export function Editor({
     setBusy(true)
     const values = Object.fromEntries(form)
     const reviewDate = values.reviewDate || null
+    const selectedSlot = monthlySlots.find(
+      ({ round, review }) => !review && values.reviewId === `new-${round}`,
+    )
+    const newReview = slot
+      ? { ...slot, reviewDate }
+      : selectedSlot && {
+          year: selectedSlot.year,
+          month: selectedSlot.month,
+          round: selectedSlot.round,
+          reviewDate: null,
+        }
+    const reviewId = selectedSlot ? null : values.reviewId || null
     const batchItems = records.flatMap((record) => {
       const title = String(values[`${record.id}-title`] ?? "").trim()
       const amount = Number(values[`${record.id}-amount`] ?? 1)
@@ -179,8 +200,8 @@ export function Editor({
             : batch
               ? {
                   op: editingRound ? "reviewEntries" : "entryBatch",
-                  reviewId: values.reviewId || null,
-                  newReview: slot ? { ...slot, reviewDate } : undefined,
+                  reviewId,
+                  newReview,
                   occurredAt: slot ? reviewDate || date : values.occurredAt,
                   included,
                   memo: values.memo,
@@ -197,11 +218,10 @@ export function Editor({
                   op: s.op,
                   expectedRate: rate,
                   included,
-                  reviewId: values.reviewId || null,
+                  reviewId,
                   reviewDate,
-                  ...(slot
-                    ? { newReview: { ...slot, reviewDate }, occurredAt: reviewDate || date }
-                    : {}),
+                  newReview,
+                  ...(slot ? { occurredAt: reviewDate || date } : {}),
                   ...(review
                     ? { year: review.year, month: review.month, round: review.round }
                     : {}),
@@ -312,15 +332,30 @@ export function Editor({
                 ) : (
                   <label>
                     연결할 상벌심의
-                    <select name="reviewId" defaultValue={entry?.reviewId ?? ""}>
+                    <select
+                      key={entry ? entry.id : entryMonth}
+                      name="reviewId"
+                      defaultValue={entry?.reviewId ?? ""}
+                    >
                       <option value="">연결 안 함</option>
-                      {data.rounds
-                        .filter((r) => r.status === "done")
-                        .map((r) => (
-                          <option key={r.id} value={r.id}>
-                            {r.year}년 {roundName(r)}
-                          </option>
-                        ))}
+                      {entry
+                        ? data.rounds
+                            .filter((r) => r.status === "done")
+                            .map((r) => (
+                              <option key={r.id} value={r.id}>
+                                {r.year}년 {roundName(r)}
+                              </option>
+                            ))
+                        : monthlySlots.map((round) => (
+                            <option
+                              key={round.round}
+                              value={round.review?.id ?? `new-${round.round}`}
+                              disabled={round.review?.status === "none"}
+                            >
+                              {round.year}년 {roundName(round)}
+                              {round.review?.status === "none" ? " (해당 사항 없음)" : ""}
+                            </option>
+                          ))}
                     </select>
                   </label>
                 ))}

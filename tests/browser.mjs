@@ -141,7 +141,7 @@ try {
   assert.equal(await annual.evaluate((input) => input.validity.rangeOverflow), true)
   await fill("annual", "17")
   await fill("points", "15")
-  await fill("reward", "11")
+  await fill("reward", "10")
   await fill("used", "3")
   await save()
   await click("홈")

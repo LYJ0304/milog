@@ -847,20 +847,51 @@ input[type="date"] {
   background: var(--blue);
 }
 
-.calculator-summary {
+.calculator-total {
+  padding: 12px 22px 16px;
+}
+.calculator-total p {
+  color: var(--sub);
+  font-size: 14px;
+}
+.calculator-total output {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+.calculator-total strong {
+  font-size: 46px;
+  letter-spacing: -0.05em;
+  line-height: 1.12;
+}
+.calculator-items {
+  padding-inline: 22px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.calculator-items li {
   display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
   gap: 8px;
+  min-height: 50px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
 }
-
-.calculator-result {
-  padding: 12px;
-  border-radius: 12px;
-  background: var(--field);
+.calculator-items b {
+  font-variant-numeric: tabular-nums;
 }
-
-.calculator-result output {
-  color: var(--blue);
-  font-weight: 700;
+.calculator .calculator-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 82px auto;
+  align-items: end;
+  flex-shrink: 0;
+  gap: 8px;
+  padding: 14px 22px calc(18px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+}
+.calculator-form .primary {
+  min-height: 48px;
+  padding-inline: 14px;
 }
 
 .home-add {

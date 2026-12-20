@@ -876,8 +876,6 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
       {calculatorOpen && (
         <PointsCalculator
           userId={prefs.userId}
-          points={points}
-          remainingDays={remainingService}
           theme={prefs.theme}
           close={() => setCalculatorOpen(false)}
         />

@@ -28,6 +28,7 @@ import {
   totals,
   openingOf,
   rewardStatus,
+  leaveLabels,
   changes,
   koreanDate,
   leaveRange,
@@ -177,7 +178,7 @@ const icons = [House, ClipboardList, CalendarDays, Settings]
 const arrow = <ChevronRight size={17} aria-hidden />
 const plus = <Plus size={17} aria-hidden />
 function leaveType(l: Leave) {
-  return l.type === "annual" ? "연가" : "포상휴가"
+  return leaveLabels[l.type]
 }
 
 function ReviewList({
@@ -360,6 +361,7 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
     points,
     annual,
     reward,
+    comfort,
     earned,
     planned,
     used,
@@ -382,7 +384,7 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
   }).format(new Date(date))
   const records = entries.filter((t) => !t.leaveId)
   const initial = records.filter((t) => t.type === "initial" && t.initialUsed === null)
-  const grants = records.filter((t) => t.annual || t.reward || t.type === "reward")
+  const grants = records.filter((t) => t.annual || t.reward || t.comfort || t.type === "reward")
   const plannedLeaves = list.filter((l) => l.status === "planned").reverse()
   const next = plannedLeaves[0]
   const completed = list.filter((l) => l.status === "used")
@@ -453,7 +455,7 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
     )
   }
   function reviewRow(r: Review, items: Entry[]) {
-    const { points: p, reward: v, annual: a } = totals(items)
+    const { points: p, reward: v, annual: a, comfort: c } = totals(items)
     const desc = items.length
       ? items
           .map((t) =>
@@ -471,7 +473,9 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
           {r.year !== year && r.year + "년 "}
           {roundName(r)} 심의<small>{desc}</small>
         </span>
-        <b className={p > 0 || v > 0 || a > 0 ? "delta blue" : "delta"}>{changes(items)}</b>
+        <b className={p > 0 || v > 0 || a > 0 || c > 0 ? "delta blue" : "delta"}>
+          {changes(items)}
+        </b>
       </button>
     )
   }
@@ -517,6 +521,9 @@ export function Dashboard({ data, date }: { data: Data; date: string }) {
         </span>
         <span>
           포상휴가 <b>{reward}일</b>
+        </span>
+        <span>
+          위로휴가 <b>{comfort}일</b>
         </span>
       </div>
       {tab === 0 && next && (

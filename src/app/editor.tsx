@@ -13,6 +13,7 @@ import {
   totals,
   openingOf,
   rewardStatus,
+  leaveLabels,
   roundName,
   slots,
   type Slot,
@@ -39,6 +40,7 @@ const batchKinds = {
   convert: "포상휴가 전환",
   deduct: "벌점 등록",
   reward: "포상휴가 지급",
+  comfort: "위로휴가 지급",
 }
 
 type RecordDraft = {
@@ -54,7 +56,10 @@ function newRecord(): RecordDraft {
 function recordAmount(entry: Entry) {
   if (entry.type === "convert") return entry.reward
   if (entry.type === "adjust") return entry.points
-  return entry.requestedReward ?? (Math.abs(entry.points || entry.annual || entry.reward) || 1)
+  return (
+    entry.requestedReward ??
+    (Math.abs(entry.points || entry.annual || entry.reward || entry.comfort) || 1)
+  )
 }
 
 export function Editor({
@@ -444,10 +449,10 @@ export function Editor({
                     </select>
                   </label>
                   {kind === "initial" ? (
-                    <div className="flex gap-2">
-                      {(["points", "annual", "reward"] as const).map((k, i) => (
+                    <div className="grid grid-cols-2 gap-2">
+                      {(["points", "annual", "reward", "comfort"] as const).map((k, i) => (
                         <label key={k}>
-                          {["상점", "연가", "포상휴가"][i]}
+                          {["상점", "연가", "포상휴가", "위로휴가"][i]}
                           <input
                             name={k}
                             type="number"
@@ -469,7 +474,7 @@ export function Editor({
                     />
                   ) : (
                     <label>
-                      {kind === "annual" || kind === "reward"
+                      {kind in leaveLabels
                         ? "휴가 일수"
                         : kind === "adjust"
                           ? "조정 상점 (차감 시 음수)"
@@ -486,7 +491,9 @@ export function Editor({
                             ? kind === "adjust"
                               ? entry.points
                               : (entry.requestedReward ??
-                                Math.abs(entry.points || entry.annual || entry.reward))
+                                Math.abs(
+                                  entry.points || entry.annual || entry.reward || entry.comfort,
+                                ))
                             : 1
                         }
                       />
@@ -571,9 +578,7 @@ export function Editor({
                             />
                           ) : (
                             <label>
-                              {record.type === "reward" || record.type === "annual"
-                                ? "휴가 일수"
-                                : "점수"}
+                              {record.type in leaveLabels ? "휴가 일수" : "점수"}
                               <input
                                 key={record.type}
                                 name={`${record.id}-amount`}
@@ -637,8 +642,11 @@ export function Editor({
                   <label>
                     휴가 유형
                     <select name="type" defaultValue={leave?.type}>
-                      <option value="annual">연가</option>
-                      <option value="reward">포상휴가</option>
+                      {Object.entries(leaveLabels).map(([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
                     </select>
                   </label>
                   <label>

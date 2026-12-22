@@ -7,6 +7,7 @@ import {
   armyAnnualLimit,
   totals,
   labels,
+  leaveLabels,
   branches,
   openingOf,
   armyLimit,
@@ -41,6 +42,7 @@ const command = z.discriminatedUnion("op", [
     reward: count,
     used: count,
     annual: count.optional(),
+    comfort: count.optional(),
     occurredAt: z.iso.date(),
     branch: z.enum(branches).optional(),
   }),
@@ -59,7 +61,7 @@ const command = z.discriminatedUnion("op", [
     op: z.literal("leave"),
     ...record,
     included: z.boolean().default(false),
-    type: z.enum(["annual", "reward"]),
+    type: z.enum(["annual", "reward", "comfort"]),
     status: z.enum(["planned", "used", "cancelled"]),
     days: number.min(1),
     startDate: z.iso.date(),
@@ -73,10 +75,11 @@ const command = z.discriminatedUnion("op", [
     included: z.boolean().default(false),
     reviewId: id.nullable().default(null),
     title: z.string().trim().max(100).default(""),
-    type: z.enum(["initial", "earn", "deduct", "adjust", "convert", "annual", "reward"]),
+    type: z.enum(["initial", "earn", "deduct", "adjust", "convert", "annual", "reward", "comfort"]),
     amount: number.default(1),
     points: number.min(0).default(0),
     annual: number.min(0).default(0),
+    comfort: number.min(0).optional(),
     reward: number.min(0).default(0),
     occurredAt: z.iso.date(),
     expectedRate: number.nullable().optional(),
@@ -85,7 +88,7 @@ const command = z.discriminatedUnion("op", [
 const batchRecord = z.object({
   id,
   title: z.string().trim().max(100),
-  type: z.enum(["earn", "deduct", "reward", "convert"]),
+  type: z.enum(["earn", "deduct", "reward", "convert", "comfort"]),
   amount: number.min(1),
 })
 const entryBatch = z.object({
@@ -104,7 +107,7 @@ const reviewEntries = entryBatch.omit({ newReview: true, items: true }).extend({
   items: z
     .array(
       batchRecord.extend({
-        type: z.enum(["earn", "deduct", "reward", "convert", "annual", "adjust"]),
+        type: z.enum(["earn", "deduct", "reward", "convert", "annual", "adjust", "comfort"]),
         amount: number,
         version: z.iso.datetime().optional(),
       }),
@@ -204,6 +207,7 @@ export async function write(userId: string, raw: unknown) {
         reward: c.reward,
         initialUsed: c.used,
         annual,
+        comfort: c.comfort ?? opening?.comfort ?? 0,
         occurredAt: c.occurredAt,
       }
       if (opening) {
@@ -281,11 +285,12 @@ export async function write(userId: string, raw: unknown) {
           userId,
           leaveId: c.id,
           included: c.included,
-          type: type === "annual" ? "annualUsed" : "rewardUsed",
+          type: `${type}Used`,
           points: 0,
           annual: type === "annual" ? -days : 0,
           reward: type === "reward" ? -days : 0,
-          title: memo || (type === "annual" ? "연가" : "포상휴가"),
+          comfort: type === "comfort" ? -days : 0,
+          title: memo || leaveLabels[type],
           memo,
           occurredAt: startDate,
         })
@@ -316,6 +321,7 @@ export async function write(userId: string, raw: unknown) {
     let points = 0,
       annual = 0,
       reward = 0,
+      comfort = 0,
       rate = null
     const balance = totals(all.filter((t) => t.id !== c.id))
     const available = rewardStatus(prefs.branch, prefs.rate, balance).missing ?? Infinity
@@ -328,6 +334,7 @@ export async function write(userId: string, raw: unknown) {
       points = c.points
       annual = c.annual
       reward = c.reward
+      comfort = c.comfort ?? old.comfort
     } else if (type === "convert") {
       const wasConversion = old?.type === "convert"
       rate = wasConversion ? old.rate : prefs.rate
@@ -346,6 +353,7 @@ export async function write(userId: string, raw: unknown) {
     } else {
       assert(type === "adjust" ? amount !== 0 : amount > 0, "수량을 확인해 주세요.")
       if (type === "annual") annual = amount
+      else if (type === "comfort") comfort = amount
       else if (type === "reward") {
         requestedReward = amount
         // Editing a note must never re-credit previously discarded days.
@@ -373,6 +381,7 @@ export async function write(userId: string, raw: unknown) {
       points,
       annual,
       reward,
+      comfort,
       rate,
     }
     if (c.edit) await tx.update(transactions).set(values).where(entryWhere)

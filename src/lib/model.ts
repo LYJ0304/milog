@@ -3,6 +3,7 @@ import type { transactions, leaves, reviews } from "./schema"
 export type Entry = typeof transactions.$inferSelect
 export type Leave = typeof leaves.$inferSelect
 export type Review = typeof reviews.$inferSelect
+export const leaveLabels = { annual: "연가", reward: "포상휴가", comfort: "위로휴가" } as const
 export const labels = {
   earn: "상점 획득",
   deduct: "벌점",
@@ -10,9 +11,11 @@ export const labels = {
   convert: "포상휴가 전환",
   annual: "연가 지급",
   reward: "포상휴가 지급",
+  comfort: "위로휴가 지급",
   initial: "초기 보유량",
   annualUsed: "연가 사용",
   rewardUsed: "포상휴가 사용",
+  comfortUsed: "위로휴가 사용",
 }
 export const statuses = { planned: "예정", used: "사용 완료", cancelled: "취소" }
 export const today = () =>
@@ -97,15 +100,17 @@ export function totals(allEntries: Entry[], allLeaves: Leave[] = []) {
   const rewardUsed =
     initialUsed +
     list.reduce((sum, l) => sum + (l.type === "reward" && l.status === "used" ? l.days : 0), 0)
-  const sum = (key: "points" | "annual" | "reward") => entries.reduce((s, t) => s + t[key], 0)
+  const sum = (key: "points" | keyof typeof leaveLabels) => entries.reduce((s, t) => s + t[key], 0)
   const annual = sum("annual"),
     reward = sum("reward"),
-    remaining = annual + reward
+    comfort = sum("comfort"),
+    remaining = annual + reward + comfort
   const days = (status: string) => list.reduce((s, l) => s + (l.status === status ? l.days : 0), 0)
   return {
     points: sum("points"),
     annual,
     reward,
+    comfort,
     remaining,
     earned: entries.reduce((s, t) => s + (t.type === "earn" ? t.points : 0), 0),
     initialUsed,
@@ -169,7 +174,7 @@ function signed(n: number) {
   return n > 0 ? "+" + n : String(n)
 }
 export function changes(items: Entry[]) {
-  const { points, annual, reward } = totals(items)
+  const { points, annual, reward, comfort } = totals(items)
   if (items.length && items.every((t) => t.included)) return "초기값 포함"
   if (items.length && items.every((t) => t.type === "reward") && !reward) return "0일"
   return (
@@ -177,6 +182,7 @@ export function changes(items: Entry[]) {
       items.some((t) => !t.included && t.points !== 0) && signed(points) + "점",
       annual && "연가 " + signed(annual) + "일",
       reward && "포상 " + signed(reward) + "일",
+      comfort && "위로휴가 " + signed(comfort) + "일",
     ]
       .filter(Boolean)
       .join(" · ") || (items.length ? "0점" : "")

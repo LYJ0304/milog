@@ -34,7 +34,12 @@ export function OpeningDialog({
     try {
       const result = await save(
         form
-          ? { ...Object.fromEntries(form), op: "opening", id: opening?.id ?? null }
+          ? {
+              ...Object.fromEntries(form),
+              op: "opening",
+              comfort: form.get("comfort") || undefined,
+              id: opening?.id ?? null,
+            }
           : { op: "skip" },
       )
       if (result.error) setError(result.error)
@@ -131,7 +136,18 @@ export function OpeningDialog({
                 </label>
               ))}
               <details>
-                <summary>기준일 {baseline && koreanDate(baseline)}</summary>
+                <summary>추가 입력 · 기준일 {baseline && koreanDate(baseline)}</summary>
+                <label>
+                  남은 위로휴가 (일)
+                  <input
+                    type="number"
+                    min="0"
+                    max="1000000"
+                    inputMode="numeric"
+                    name="comfort"
+                    defaultValue={opening?.comfort ?? 0}
+                  />
+                </label>
                 <label>
                   기준일
                   <DateField name="occurredAt" value={baseline} onChange={setBaseline} required />

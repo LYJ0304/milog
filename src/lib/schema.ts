@@ -73,7 +73,7 @@ export const leaves = pgTable(
   {
     ...base(),
     userId: owner(),
-    type: text().notNull(),
+    type: text({ enum: ["annual", "reward", "comfort"] }).notNull(),
     status: text().notNull(),
     startDate: date("start_date").notNull(),
     endDate: date("end_date").notNull(),
@@ -85,7 +85,7 @@ export const leaves = pgTable(
     unique().on(t.userId, t.id),
     check(
       "valid_leave",
-      sql`${t.days}>0 and ${t.startDate}<=${t.endDate} and ${t.type} in ('annual','reward') and ${t.status} in ('planned','used','cancelled')`,
+      sql`${t.days}>0 and ${t.startDate}<=${t.endDate} and ${t.type} in ('annual','reward','comfort') and ${t.status} in ('planned','used','cancelled')`,
     ),
   ],
 )
@@ -99,6 +99,8 @@ export const kind = pgEnum("kind", [
   "reward",
   "annualUsed",
   "rewardUsed",
+  "comfort",
+  "comfortUsed",
 ])
 export const transactions = pgTable(
   "transactions",
@@ -112,6 +114,7 @@ export const transactions = pgTable(
     points: integer("points_delta").notNull(),
     annual: integer("annual_leave_delta").notNull(),
     reward: integer("reward_leave_delta").notNull(),
+    comfort: integer("comfort_leave_delta").notNull().default(0),
     included: boolean("included_in_initial_balance").notNull().default(false),
     initialUsed: integer("initial_reward_used"),
     requestedReward: integer("requested_reward_days"),
@@ -143,7 +146,7 @@ export const transactions = pgTable(
     }).onDelete("cascade"),
     check(
       "conversion",
-      sql`(${t.type}='convert' and ${t.rate} is not null and ${t.rate}>0 and ${t.points}::bigint=-${t.rate}::bigint * ${t.reward} and ${t.reward}>0 and ${t.annual}=0) or (${t.type}<>'convert' and ${t.rate} is null)`,
+      sql`(${t.type}='convert' and ${t.rate} is not null and ${t.rate}>0 and ${t.points}::bigint=-${t.rate}::bigint * ${t.reward} and ${t.reward}>0 and ${t.annual}=0 and ${t.comfort}=0) or (${t.type}<>'convert' and ${t.rate} is null)`,
     ),
   ],
 )

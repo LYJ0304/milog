@@ -493,3 +493,32 @@ it("updates service details without changing saved settings or ledger entries", 
   })
   expect(after.entries).toEqual(before.entries)
 })
+
+it("tracks comfort leave independently of the Army annual and reward caps", async () => {
+  await write(uid, { ...opening, annual: 24, reward: 13, used: 3, comfort: 2 })
+  const grant = randomUUID()
+  await add("comfort", 3, grant)
+  const id = randomUUID()
+  await leave("comfort", "planned", id)
+  expect(await balance()).toMatchObject({
+    annual: 24,
+    reward: 13,
+    rewardAcquired: 16,
+    comfort: 5,
+    remaining: 42,
+    planned: 2,
+    available: 40,
+  })
+
+  await Promise.all([leave("comfort", "used", id, true), leave("comfort", "used", id, true)])
+  expect(await balance()).toMatchObject({ annual: 24, reward: 13, comfort: 3, used: 5, planned: 0 })
+  const usedEntry = (await read(uid)).entries.find((entry) => entry.leaveId === id)
+  expect(usedEntry).toMatchObject({ type: "comfortUsed", comfort: -2, annual: 0, reward: 0 })
+
+  await leave("comfort", "cancelled", id, true)
+  expect((await balance()).comfort).toBe(5)
+  await add("comfort", 1, grant, true)
+  expect((await balance()).comfort).toBe(3)
+  await write(uid, { op: "delete", target: "entry", id: grant })
+  expect((await balance()).comfort).toBe(2)
+})
